@@ -14,7 +14,11 @@ ROOT = "1yKuR5JZwwc2zT0An0MV_Gis_wRwM6Spt"
 ROLES = ("packages", "backups", "reports", "archive")
 MAX = 29 * 1024 * 1024
 EVENTS = ("compare", "verify", "hashes", "backup", "restore", "diag")
-ACTIONS = ("connect", "disconnect", "folders", "init", "list", "read", "write")
+class DriveError(Exception):
+    pass
+
+
+ACTIONS = ("health", "testwrite", "probe", "review", "reference", "select", "publish", "retrieve", "connect", "disconnect", "folders", "init", "list", "read", "write")
 
 
 def valid_name(value):
@@ -42,13 +46,17 @@ class Store:
                 db.executemany("UPDATE folders SET name=? WHERE role=?", [(names[r],r) for r in ROLES])
             return dict(db.execute("SELECT role,name FROM folders"))
 
-    def journal(self, action=None, ok=True, clear=False):
+    def journal(self, action=None, ok=True, clear=False, detail=""):
         with closing(sqlite3.connect(self.db)) as db, db:
             if clear:
                 db.execute("DELETE FROM journal")
             if action is not None:
                 if action not in EVENTS + ACTIONS or type(ok) is not bool:
                     raise ValueError("event")
+                if detail and not re.fullmatch(r"[a-z0-9_=, -]{1,120}",detail):
+                    raise ValueError("detail")
+                if detail:
+                    action += " "+detail
                 db.execute("INSERT INTO journal VALUES(datetime('now'),?,?)", (action,ok))
                 db.execute("DELETE FROM journal WHERE rowid NOT IN "
                            "(SELECT rowid FROM journal ORDER BY rowid DESC LIMIT 1000)")
@@ -74,13 +82,35 @@ class Store:
     def run(self, *args, config=None, data=None, output=None):
         profile = config or self.config
         if not profile.exists():
-            raise ValueError("connect")
+            raise DriveError("disconnected")
         cmd = ["rclone", "--config", str(profile), "--drive-skip-shortcuts",
                "--retries", "1", "--low-level-retries", "2", *args]
-        proc = subprocess.run(cmd, input=data, timeout=120, check=True,
-                              stdout=output or subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              env={"HOME":str(self.path), "PATH":"/usr/bin:/bin"})
+        try:
+            proc = subprocess.run(cmd, input=data, timeout=120, check=True,
+                                  stdout=output or subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env={"HOME":str(self.path), "PATH":"/usr/bin:/bin"})
+        except subprocess.CalledProcessError as error:
+            message = (error.stderr or b"").lower()
+            for reason, markers in (
+                ("auth", (b"invalid_grant", b"refresh token", b"401", b"expired", b"unauthorized")),
+                ("denied", (b"403", b"permission", b"not found", b"404")),
+                ("network", (b"timeout", b"dial tcp", b"connection", b"no such host")),
+            ):
+                if any(marker in message for marker in markers):
+                    raise DriveError(reason) from None
+            raise DriveError("cloud") from None
+        except subprocess.TimeoutExpired:
+            raise DriveError("network") from None
+        except FileNotFoundError:
+            raise DriveError("rclone") from None
         return proc.stdout
+
+    def health(self):
+        rows = json.loads(self.run("lsjson","deploy:","--dirs-only","--max-depth","1"))
+        names = [row["Name"] for row in rows]
+        if names.count(self.folders()["packages"]) != 1:
+            raise DriveError("folder")
+        return self.execute("list","packages")
 
     def execute(self, action, role, name="", data=b""):
         folders = self.folders()
@@ -89,10 +119,12 @@ class Store:
                 self.run("mkdir", "deploy:"+folder)
             return {}
         base = "deploy:"+folders[role]
-        if action == "write":
+        if action in ("write","zip"):
+            if role == "archive" and action != "zip":
+                raise ValueError("archive")
             if not 0 < len(data) <= MAX:
                 raise ValueError("size")
-            suffix = ".txt" if role == "reports" else ".json"
+            suffix = ".zip" if action=="zip" else ".txt" if role == "reports" else ".json"
             filename = datetime.now(timezone.utc).strftime("ha-deploy-%Y%m%d-%H%M%S-")+uuid.uuid4().hex+suffix
             self.run("rcat", base+"/"+filename, "--size", str(len(data)), data=data)
             return {"name":filename}
