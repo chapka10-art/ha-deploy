@@ -72,10 +72,23 @@ function clearSelectionInfo() {
   el('copies').textContent = ''
 }
 el('pkg').onchange = el('manifest').onchange = clearSelectionInfo
-action('compare','result',async()=>{
-  const {count,detail} = await compare(el('old').files[0],el('new').files[0])
-  return ['Различающихся позиций: '+count+' (показано до 100)',detail]
-})
+let manualPage=0
+el('old').onchange=el('new').onchange=()=>{
+  manualPage=0
+  el('manualPages').hidden=true
+  el('result').textContent=''
+}
+async function manualDiff(page){
+  const {count,detail,pages}=await compare(el('old').files[0],el('new').files[0],page)
+  manualPage=page
+  el('manualPages').hidden=pages===1
+  el('prevManual').hidden=page===0
+  el('nextManual').hidden=page===pages-1
+  return ['Различающихся позиций: '+count+' · страница '+(page+1)+' из '+pages,detail]
+}
+action('compare','result',()=>manualDiff(0))
+action('prevManual','result',()=>manualDiff(manualPage-1))
+action('nextManual','result',()=>manualDiff(manualPage+1))
 action('verify','pkgout',async()=>{
   const [files,manifest] = selection()
   const {ok,detail} = await inspect(files,manifest)

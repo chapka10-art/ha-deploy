@@ -2,19 +2,36 @@ export const LIMIT = 20 * 1024 * 1024
 export const MAX_BACKUP = 29 * 1024 * 1024
 const allowed = /^[\w.-]+\.(yaml|yml|json|css|js|png|jpe?g|webp|svg)$/i
 
-export async function compare(a, b) {
+export async function compare(a, b, page=0) {
+  if (!Number.isSafeInteger(page) || page<0) throw Error('Неверная страница')
+  if (typeof document!=='undefined') return background('compare',[a,b,page])
   for (const f of [a, b]) {
     if (!f || f.size > 1048576 || !/\.(yaml|yml|json|css|js|txt)$/i.test(f.name))
       throw Error('Выберите два текстовых файла до 1 МиБ каждый')
   }
   const [x, y] = await Promise.all([a,b].map(async f => (await f.text()).split('\n')))
-  let count = 0
-  const lines = []
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    if (x[i] !== y[i] && ++count <= 100)
-      lines.push('Строка '+(i+1)+'\n− '+(x[i] ?? '')+'\n+ '+(y[i] ?? ''))
+  let count=0, current=0, rows=0, used=0, detail=''
+  const limit=16384
+  for (let i=0; i<Math.max(x.length,y.length); i++) {
+    if (x[i]===y[i]) continue
+    count++
+    const line='Строка '+(i+1)+'\n− '+(x[i]??'')+'\n+ '+(y[i]??'')+'\n'
+    let start=0
+    while(start<line.length) {
+      if(rows===100 || used>=limit-1) {
+        current++
+        used=rows=0
+      }
+      let end=Math.min(start+limit-used,line.length)
+      if(end<line.length && /[\uD800-\uDBFF]/.test(line[end-1])) end--
+      if(current===page) detail+=line.slice(start,end)
+      used+=end-start
+      rows++
+      start=end
+    }
   }
-  return {count, detail:lines.join('\n')}
+  if(page>current) throw Error('Страница вне диапазона')
+  return {count,detail,pages:current+1}
 }
 
 export async function inspect(files, manifest) {
@@ -101,7 +118,7 @@ export async function restore(blob) {
 if(typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope) {
   self.onmessage=async({data})=>{
     try {
-      const result=await (data.method==='backup'?backup:restore)(...data.args)
+      const result=await (data.method==='compare'?compare:data.method==='backup'?backup:restore)(...data.args)
       self.postMessage({result})
     } catch (e) { self.postMessage({error:e.message}) }
   }

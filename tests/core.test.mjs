@@ -28,3 +28,18 @@ test('binary backup round trip and tampering',async()=>{
   obj.entries[0].data='ZA=='
   await assert.rejects(restore(json(obj)))
 })
+
+test('manual pages preserve long Unicode lines and differences past 100',async()=>{
+  const text='☀🌐'.repeat(12000)+'\n'+'changed\n'.repeat(210)+'tail'
+  const other=new File([text],'large.txt')
+  const first=await compare(f,other)
+  let result=''
+  for(let n=0;n<first.pages;n++){
+    const {detail}=await compare(f,other,n)
+    assert.ok(detail.length<=16384)
+    result+=detail
+  }
+  assert.ok(result.includes(text.split('\n')[0]))
+  assert.ok(result.endsWith('+ tail\n'))
+  await assert.rejects(compare(f,other,first.pages))
+})
