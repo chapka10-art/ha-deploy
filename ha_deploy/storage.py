@@ -110,9 +110,9 @@ class Store:
         names = [row["Name"] for row in rows]
         if names.count(self.folders()["packages"]) != 1:
             raise DriveError("folder")
-        return self.execute("list","packages")
+        return self.execute("list","packages",catalog=True)
 
-    def execute(self, action, role, name="", data=b""):
+    def execute(self, action, role, name="", data=b"", catalog=False):
         folders = self.folders()
         if action == "init":
             for folder in folders.values():
@@ -130,8 +130,10 @@ class Store:
             return {"name":filename}
         rows = json.loads(self.run("lsjson", base, "--files-only", "--max-depth", "1",
                                    "--no-mimetype", "--no-modtime"))
+        if catalog:
+            rows = [r for r in rows if r["Name"].lower().endswith(".zip")]
         files = [{"name":r["Name"], "size":r["Size"]} for r in rows
-                 if valid_name(r["Name"]) and 0 <= r["Size"] <= MAX]
+                 if catalog or (valid_name(r["Name"]) and 0 <= r["Size"] <= MAX)]
         if action == "list":
             return {"files":sorted(files,key=lambda f:f["name"],reverse=True)}
         matches = [f for f in files if f["name"] == name]

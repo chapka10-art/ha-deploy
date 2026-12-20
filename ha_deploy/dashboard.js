@@ -71,7 +71,12 @@ async function updates(){
   const {files}=await service('health')
   const zips=files.filter(f=>/\.zip$/i.test(f.name))
   const errors=[]
-  for (const {name} of zips) {
+  for (const {name,issue} of zips) {
+    if (issue) {
+      const reasons={size:'размер ZIP',name:'имя файла',duplicate:'дублирующееся имя'}
+      errors.push(name+' · отклонён · '+reasons[issue])
+      continue
+    }
     el('catalog').textContent='Проверяю '+name
     try {
       candidates.push({...await service('probe',{name}),name})
@@ -83,13 +88,17 @@ async function updates(){
   sortVersions(candidates)
   el('versions').replaceChildren(...candidates.map(r=>new Option(r.project+' · '+r.version+' · '+r.name,r.name)))
   el('catalog').textContent=['Проверено ZIP: '+zips.length+' · допущено: '+candidates.length,...errors].join('\n')
+  diagnostic='Проверка Drive · ZIP: '+zips.length+' · отклонено: '+errors.length
   if (!candidates.length) return ['Нет доступных проверенных пакетов']
   const first=candidates[0]
   if (candidates.some(r=>r.project!==first.project))
     return ['Найдено несколько проектов. Выберите версию в списке, новые версии каждого проекта идут первыми.']
   if (candidates.some(r=>r.version===first.version && r.id!==first.id))
     return ['У последней версии несколько разных ZIP. Выберите файл вручную.']
-  return choose()
+  const totals=diagnostic
+  const result=await choose()
+  diagnostic=totals+'\n'+diagnostic
+  return result
 }
 export async function reviewFile(blob) {
   reset()
@@ -135,7 +144,7 @@ export function dashboard(action,save) {
   })
   action('health','cloud',async()=>{
     const {files}=await service('health')
-    return ['Авторизация, корневая папка и чтение списка packages доступны. Файлов: '+files.length]
+    return ['Авторизация, корневая папка и чтение списка packages доступны. ZIP: '+files.length]
   })
   action('testwrite','cloud',async()=>{
     if (!confirm('Создать новый тестовый отчёт в reports?')) return ['Отменено']

@@ -29,6 +29,21 @@ async function smoke(){
   check(!el('verified').hidden && el('summary').textContent.includes('Demo'),el('reviewStatus').textContent)
   await click('detail')
   check(el('changes').querySelector('.plus'),'text diff')
+  await click('updates')
+  check(el('summary').textContent.includes('1.10.0'),el('reviewStatus').textContent)
+  check(el('versions').options.length===2 && el('catalog').textContent.includes('broken.zip'),'catalog')
+  el('paths').value='asset.svg'
+  await click('detail')
+  check(el('images').querySelector('img')?.naturalWidth===32,'preview '+el('changes').textContent)
+  el('paths').value='static.js'
+  await click('detail')
+  check(el('changes').textContent.includes('EXECUTED') && document.title!=='EXECUTED','inert JS')
+  window.confirm=()=>true
+  await click('publish')
+  check(el('delivery').textContent.includes('.zip'),'publish')
+  el('versions').selectedIndex=1
+  await click('choose')
+  check(el('summary').textContent.includes('Demo · 2026') && el('reviewStatus').textContent.includes('1.9.0'),'version')
   let blob
   URL.createObjectURL=b=>{blob=b;return 'blob:dummy'}
   HTMLAnchorElement.prototype.click=()=>{}
@@ -56,8 +71,7 @@ async function smoke(){
   document.title='PASS'
 }
 const dir=await mkdtemp(join(tmpdir(),'ha-browser-'))
-const backend=spawn(process.argv[3] || 'python',['-B','-c',
-  'import sys;from server import Store,Server;s=Server(("127.0.0.1",0),Store(sys.argv[1]),local=True);print(s.server_port,flush=True);s.serve_forever()',dir],
+const backend=spawn(process.argv[3] || 'python',['-B','../tests/browser_backend.py',dir],
   {cwd:new URL('../ha_deploy/',import.meta.url),windowsHide:true,timeout:45000})
 const [port]=await once(createInterface({input:backend.stdout}),'line')
 const server=createServer(async(req,res)=>{
@@ -65,7 +79,7 @@ const server=createServer(async(req,res)=>{
     const chunks=[]
     for await(const chunk of req) chunks.push(chunk)
     const result=await fetch('http://127.0.0.1:'+port+req.url,{method:'POST',
-      headers:{'X-HA-Deploy':req.headers['x-ha-deploy']||''},body:Buffer.concat(chunks)})
+      headers:{'X-HA-Deploy':req.headers['x-ha-deploy']||'','X-Base':req.headers['x-base']||'auto'},body:Buffer.concat(chunks)})
     res.writeHead(result.status).end(Buffer.from(await result.arrayBuffer()))
     return
   }
@@ -92,7 +106,7 @@ try {
   child.stderr.resume()
   await once(child,'close')
   assert.equal(html.match(/<title>(.*?)<\/title>/)?.[1],'PASS')
-  console.log('PASS browser ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
+  console.log('PASS browser updates, image, inert JS, archive, version, ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
 } finally {
   backend.kill()
   await once(backend,'close')

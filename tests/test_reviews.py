@@ -58,6 +58,15 @@ class ReviewTests(unittest.TestCase):
         result=self.review.process(sample(),key)
         self.assertEqual(result["counts"]["removed"],1)
 
+    def test_cloud_catalog_limits(self):
+        rows=[{"Name":"a.zip","Size":20}]*2+[{"Name":"huge.zip","Size":40000000},
+             {"Name":"file.txt","Size":17},{"Name":"fine.zip","Size":1000}]
+        with patch.object(self.store,"run",side_effect=[b'[{"Name":"packages"}]',json.dumps(rows)]):
+            result=self.review.call("health",{},b"")
+            self.assertEqual(len(result["files"]),4)
+            self.assertEqual(result["rejected"],3)
+            self.assertEqual(sorted(r.get("issue","") for r in result["files"]),["","duplicate","duplicate","size"])
+
     def test_drive_checks(self):
         with patch.object(self.store,"run",side_effect=[b'[{"Name":"packages"}]',b'[]']):
             self.assertEqual(self.store.health(),{"files":[]})

@@ -100,7 +100,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({},404)
             if action in ACTIONS:
                 counts = result.get("counts",{}) if isinstance(result,dict) else {}
-                store.journal(action,detail=",".join(f"{k}={v}" for k,v in counts.items()))
+                detail = ",".join(f"{k}={v}" for k,v in counts.items())
+                if action=="health":
+                    detail = "rejected="+str(result["rejected"])
+                store.journal(action,detail=detail)
         except (DriveError,Invalid) as exc:
             if action in ACTIONS:
                 store.journal(action,False,detail=str(exc))

@@ -1,8 +1,9 @@
 """Only server-verified ZIPs can become installable artifacts."""
 import sqlite3
 from contextlib import closing
-from packages import Invalid, digest, verify, compare, lines, version, legacy, require
-
+from packages import digest, verify, compare, lines, version, legacy, require, ZIP_LIMIT
+from storage import valid_name
+from collections import Counter
 
 COMMANDS = {"health","testwrite","reference","probe","select","review","history",
             "retrieve","publish","detail","picture","reopen"}
@@ -69,7 +70,17 @@ class Reviews:
         if action=="history":
             return {"items":self.history()}
         if action=="health":
-            return self.store.health()
+            catalog = self.store.health()
+            names = Counter(r["name"] for r in catalog["files"])
+            for row in catalog["files"]:
+                if not valid_name(row["name"]):
+                    row["issue"]="name"
+                elif names[row["name"]]>1:
+                    row["issue"]="duplicate"
+                elif not 0 < row["size"] <= ZIP_LIMIT:
+                    row["issue"]="size"
+            catalog["rejected"]=sum("issue" in r for r in catalog["files"])
+            return catalog
         if action=="testwrite":
             return self.store.execute("write","reports",data=b"HA Deploy 0.3.0 - Drive write test\n")
         if action=="reference":
