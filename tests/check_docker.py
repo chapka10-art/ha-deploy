@@ -1,4 +1,5 @@
 """Administrator's isolated Docker Buildx gate. Never pushes or mounts host paths."""
+import argparse
 import subprocess
 import sys
 import uuid
@@ -32,8 +33,16 @@ try:
         time.sleep(0.25)
     else:
         raise RuntimeError('storage initialization timeout')
-    uid=Path('/proc/'+str(child.pid)+'/status').read_text().split('Uid:')[1].splitlines()[0].split()
-    assert all(v=='65534' for v in uid) and db.stat().st_uid==65534
+    status=dict(line.split(':',1) for line in Path(f'/proc/{child.pid}/status').read_text().splitlines() if ':' in line)
+    for field in ('Uid','Gid'):
+        assert status[field].split()==['65534']*4, field
+    assert not status['Groups'].strip()
+    assert int(status['CapEff'],16)==0
+    assert db.stat().st_uid==65534 and db.stat().st_gid==65534
+    assert db.stat().st_mode & 0o077 == 0
+    with sqlite3.connect('file:'+str(db)+'?mode=ro',uri=True) as conn:
+        assert conn.execute("PRAGMA quick_check").fetchone()==('ok',)
+    print("PASS server:8099, SQLite schema and quick_check, UID/GID 65534, no effective capabilities")
     assert child.poll() is None
 finally:
     child.terminate()
@@ -49,14 +58,14 @@ def check(platform, run=subprocess.run):
                check=True,timeout=30,capture_output=True,text=True).stdout.strip()
     if actual!=platform:
         raise RuntimeError(f"Expected {platform}, got {actual}")
-    run(["docker","run","--rm","--network","none","--platform",platform,tag,
+    run(["docker","run","--rm","--network","none","--security-opt","no-new-privileges:true","--platform",platform,tag,
          "python","-B","-c",SMOKE],check=True,timeout=120)
     return tag
 
 
-def main():
+def main(platforms=PLATFORMS):
     failed=False
-    for platform in PLATFORMS:
+    for platform in platforms:
         try:
             print("PASS",platform,check(platform))
         except (OSError,RuntimeError,subprocess.SubprocessError) as error:
@@ -66,4 +75,7 @@ def main():
 
 
 if __name__=="__main__":
-    sys.exit(main())
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform",choices=PLATFORMS)
+    args=parser.parse_args()
+    sys.exit(main((args.platform,) if args.platform else PLATFORMS))

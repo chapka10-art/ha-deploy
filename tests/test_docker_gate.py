@@ -17,6 +17,9 @@ class DockerGateTests(unittest.TestCase):
             self.assertIn(tag,inspect)
             self.assertIn(tag,smoke)
             self.assertIn("--rm",smoke)
+            self.assertIn("no-new-privileges:true",smoke)
+            self.assertIn("CapEff",smoke[-1])
+            self.assertIn("PRAGMA quick_check",smoke[-1])
             self.assertEqual(smoke[smoke.index("--network")+1],"none")
             for flag in ("--privileged","--push","--mount","-v","-p"):
                 self.assertNotIn(flag,build+smoke)
@@ -30,6 +33,10 @@ class DockerGateTests(unittest.TestCase):
         with patch.object(gate,"check",side_effect=[RuntimeError("test"),"ok"]) as check, patch("builtins.print"):
             self.assertEqual(gate.main(),1)
             self.assertEqual(check.call_count,2)
+
+        with patch.object(gate,"check",return_value="ok") as check, patch("builtins.print"):
+            self.assertEqual(gate.main(("linux/arm64",)),0)
+            check.assert_called_once_with("linux/arm64")
 
     def test_only_supported_architectures_declared(self):
         text=(gate.APP/"config.yaml").read_text(encoding="utf-8")
