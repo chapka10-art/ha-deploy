@@ -1,0 +1,14 @@
+*
+!Dockerfile
+!index.html
+!app.js
+!core.js
+!drive.js
+!dashboard.js
+!panels.js
+!server.py
+!storage.py
+!packages.py
+!reviews.py
+!operations.py
+!jobs.py

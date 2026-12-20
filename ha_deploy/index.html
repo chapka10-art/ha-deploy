@@ -1,1 +1,156 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>HA Deploy</title><style>body{background:#17191d;color:#eee;font:16px system-ui;max-width:900px;margin:auto;padding:20px}section{background:#252930;padding:16px;margin:12px 0}button,input{margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{padding:10px}</style><h1>HA Deploy 0.2.0</h1><p>Автономная проверка файлов визуализации. Без доступа к оборудованию и конфигурации HA.</p><section><h2>Сравнение файлов</h2><label>Исходный файл <input id="old" type="file"></label><br><label>Новый файл <input id="new" type="file"></label><br><button id="compare">Проверить и сравнить</button><pre id="result"></pre></section><section><h2>Проверка пакета визуализации</h2><p>Выберите файлы и, при наличии, JSON-манифест вида {"filename.yaml":"sha256..."}. Файлы не исполняются и не устанавливаются.</p><input id="pkg" type="file" multiple><label>Манифест <input id="manifest" type="file" accept=".json"></label><button id="verify">Проверить пакет</button><pre id="pkgout"></pre></section><section><h2>Диагностика</h2><button id="diag">Проверить интерфейс</button><pre id="diagnostic"></pre></section><section><h2>Журнал</h2><pre id="log"></pre><button id="save">Скачать отчёт</button></section><script>const e=x=>document.getElementById(x);let log=[];try{log=JSON.parse(localStorage.getItem('haDeployPreviewLog')||'[]');if(!Array.isArray(log))log=[]}catch{}function record(s){log.unshift(new Date().toISOString()+' '+s);log=log.slice(0,100);try{localStorage.setItem('haDeployPreviewLog',JSON.stringify(log))}catch{}e('log').textContent=log.join('\n')}e('log').textContent=log.join('\n');async function read(id){const f=e(id).files[0];if(!f)throw Error('Выберите оба файла');if(f.size>1048576||!/\.(yaml|yml|json|css|js|txt)$/i.test(f.name))throw Error('Допустимы текстовые файлы до 1 МБ');return await f.text()}e('compare').onclick=async()=>{e('compare').disabled=true;try{const a=await read('old'),b=await read('new');const x=a.split('\n'),y=b.split('\n');let out=[],count=0;for(let i=0;i<Math.max(x.length,y.length);i++){if(x[i]!==y[i]){count++;if(out.length<100)out.push('Строка '+(i+1)+'\n- '+(x[i]??'')+'\n+ '+(y[i]??''))}}e('result').textContent='Различающихся позиций: '+count+'\n'+out.join('\n');record('Сравнение завершено: '+count+' позиций')}catch(err){e('result').textContent=err.message;record('Ошибка проверки: '+err.message)}finally{e('compare').disabled=false}};e('diag').onclick=()=>{e('diagnostic').textContent='Интерфейс работает; облако и HA API не подключены';record('Локальная диагностика завершена')};e('save').onclick=()=>{const u=URL.createObjectURL(new Blob([log.join('\n')],{type:'text/plain'}));const a=document.createElement('a');a.href=u;a.download='ha-deploy-report.txt';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};</script><script>document.getElementById('verify').onclick=async function(){this.disabled=true;const out=document.getElementById('pkgout');try{const files=Array.from(document.getElementById('pkg').files);if(!files.length||files.length>100)throw Error('Выберите от 1 до 100 файлов');const mf=document.getElementById('manifest').files[0];if(mf&&mf.size>65536)throw Error('Манифест слишком большой');const expected=mf?JSON.parse(await mf.text()):null;if(expected&&(typeof expected!=='object'||Array.isArray(expected)))throw Error('Неверный манифест');let lines=[],seen=new Set(),total=0;for(const f of files){total+=f.size;if(total>20971520||seen.has(f.name)||!/^[a-zA-Z0-9_.-]+$/.test(f.name)||!/\.(yaml|yml|json|css|js|png|jpg|jpeg|webp|svg)$/i.test(f.name))throw Error('Недопустимый размер, имя или тип файла: '+f.name);seen.add(f.name);if(!crypto.subtle)throw Error('Для SHA-256 необходим защищённый контекст HTTPS');const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');lines.push(f.name+' — '+f.size+' байт — '+hash+(expected?' — '+(Object.hasOwn(expected,f.name)&&expected[f.name]===hash?'совпадает':'НЕ СОВПАДАЕТ'):' — эталон отсутствует'));}if(expected)for(const name of Object.keys(expected))if(!seen.has(name))lines.push('Отсутствует: '+name);out.textContent=lines.join('\n');record('Проверено файлов: '+files.length)}catch(err){out.textContent=err.message;record('Ошибка пакета: '+err.message)}finally{this.disabled=false}};</script></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src blob:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>HA Deploy 0.3.0</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px;background:#101820;color:#eef6fa;font:16px/1.5 system-ui}
+section{margin:18px 0;padding:20px;border:1px solid #365064;background:#192934}
+h1,h2,p{margin:0 0 12px}h2{font-size:20px}small,p,label{color:#bfd2df}small{font-size:15px}
+button,input,select{font:inherit;max-width:100%;margin:5px 4px 5px 0;padding:9px;border:1px solid #547485;background:#10202c;color:inherit}
+button{background:#96ebd4;color:#10352e;cursor:pointer;font-weight:600}button:disabled{opacity:.5}
+label{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;color:#b9f4e3}
+.plus,.minus{display:block;padding:2px 6px}.plus{color:#bbf7d0;background:#104338}.minus{color:#fecaca;background:#542637}
+#images img{display:block;max-height:300px;max-width:100%;background:#fff}#images{display:flex;flex-wrap:wrap;gap:12px}
+#images figure{margin:0;max-width:46%}#verified{border-top:1px solid #547485;margin-top:12px;padding-top:12px}
+
+*{border-radius:0!important}
+body{max-width:1180px;padding:18px;font-size:14px;background:#0d141d;color:#eef6fa}
+header,nav,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #354555;padding-bottom:10px}
+h1{font-size:23px;margin:0}h1 small{color:#8fe7ce;font-weight:500}
+h2{font-size:18px}nav{gap:2px;margin:12px 0}
+nav button{flex:1 0 auto;margin:0;background:#1a2938;color:#c3d3df;border:0;border-bottom:3px solid transparent}
+nav [aria-current=page]{color:#a1f2de;border-bottom-color:#68dbc0;background:#203d40}
+section{margin:10px 0;padding:16px;background:#162431}
+button{padding:9px 13px}button:hover:enabled{filter:brightness(1.13)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffc783}
+input,select{min-width:0}pre{margin:8px 0;font:13px/1.6 ui-monospace,monospace}
+pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.row input,.row select{width:100%}.facts>div{background:#0e1c27;border-left:3px solid #60cbb4;padding:12px}
+.facts strong{display:block;font-size:16px;margin-top:6px}
+#tasks{color:#a7e9dc;overflow-wrap:anywhere}progress{width:120px;accent-color:#79dec3;margin-right:8px}
+#notice{min-height:22px;display:block;color:#9bead6;overflow-wrap:anywhere}
+.error,#errors{color:#ffb5a9!important}small,p{font-size:14px}
+@media(max-width:660px){nav{display:grid;grid-template-columns:repeat(2,1fr)}body{padding:8px}section{padding:12px}button{min-height:42px}input,select{font-size:16px;width:100%}.row{gap:4px}h1{font-size:20px}}
+</style></head>
+<body>
+<header><h1>HA Deploy <small>0.3.0</small></h1><span id="driveBadge">Проверка сервера…</span></header>
+<nav aria-label="Разделы" id="nav"></nav>
+<div id="tasks" aria-live="polite"></div><output id="notice"></output>
+<main>
+<article id="home"><section><h2>Состояние дашбордов</h2>
+<div class="row facts"><div>Последний проверенный<strong id="lastChecked">Пакетов нет</strong></div>
+<div>Последняя доступная версия<strong id="latest">Запросите список Drive</strong></div>
+<div>Активные операции<strong id="activeCount">0</strong></div></div>
+<button id="updates">Проверить обновления дашбордов</button>
+<p>Результаты проверки доступны в разделах «Обновления» и «Файлы». Установка выполняется администратором.</p>
+<pre id="homeStatus"></pre></section><section><h2>Последние ошибки</h2><pre id="errors"></pre></section></article>
+<article id="updatesPage" hidden><section><h2>Обновления</h2>
+<button id="rescan">Обновить список из Drive</button>
+<label>Версии Google Drive <select id="versions"></select></label>
+<button id="choose">Проверить выбранную версию</button>
+<pre id="catalog"></pre>
+
+<pre id="updateStatus"></pre></section></article>
+<article id="filesPage" hidden><section><h2>Проверка ZIP и сравнение</h2>
+<label>Эталон для сравнения <select id="base"><option value="auto">Предыдущая проверенная версия</option></select></label>
+<label>Эталон администратора <input id="referenceFile" type="file" accept=".zip,.json"></label>
+<button id="reference">Добавить эталон</button>
+<label>Пакет с manifest.json <input id="zipFile" type="file" accept=".zip"></label>
+<button id="review">Проверить ZIP</button>
+<label>Проверенные пакеты <select id="history"></select></label>
+<button id="reopen">Сравнить с эталоном</button>
+<pre id="reviewStatus" role="status"></pre>
+<div id="verified" hidden>
+<h2>Подготовка к ручной установке</h2>
+<p>Проверена целостность. Перед установкой проверьте содержимое и источник файлов.</p>
+<pre id="summary"></pre>
+<label>Состав и изменения <select id="paths"></select></label>
+<button id="detail">Показать различия</button><span id="paging" hidden><button id="prevDiff">Назад</button>
+<span id="pageNumber"></span> <button id="nextDiff">Далее</button></span><pre id="changes"></pre><div id="images"></div>
+<button id="retrieve">Скачать проверенный ZIP</button><button id="publish">Сохранить ZIP в archive</button>
+<button id="zipBackup">Записать ZIP в backups</button>
+<button id="diffReport">Скачать сводку</button>
+<pre id="delivery" role="status"></pre></div></section>
+<section><h2>Ручная проверка отдельных файлов</h2>
+<p>1–100 файлов до 20 МиБ суммарно. YAML, JSON, CSS, JS, PNG, JPEG, WebP или SVG. Имена латиницей без пробелов.</p>
+<label>Файлы <input id="pkg" type="file" multiple></label>
+<label>Эталон SHA-256 (необязательно) <input id="manifest" type="file" accept=".json"></label>
+<button id="verify">Проверить пакет</button><button id="hashes">Скачать манифест</button>
+<pre id="pkgout" role="status"></pre></section>
+<section><h2>Сравнение файлов</h2>
+<label>Исходный <input id="old" type="file"></label><label>Новый <input id="new" type="file"></label>
+<button id="compare">Сравнить</button><span id="manualPages" hidden><button id="prevManual">Назад</button><button id="nextManual">Далее</button></span><pre id="result" role="status"></pre></section>
+
+</article>
+<article id="drivePage" hidden>
+<section><h2>Google Drive</h2>
+<p id="connection">Проверка подключения…</p>
+<details><summary>Подключение HA-Deploy</summary>
+<p>Для rclone выберите drive.readonly,drive.file. Это разрешает чтение всех доступных аккаунту файлов. Используйте отдельную учётную запись. Старые широкие разрешения нужно отозвать в Google.</p>
+<p>Используйте отдельную авторизацию rclone для HA Deploy. JSON хранится в закрытом каталоге дополнения. Не передавайте его в журнал или чат.</p>
+<label>OAuth JSON <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+<button id="connect">Проверить и сохранить</button><button id="disconnect">Удалить подключение</button>
+
+</details>
+<button id="health">Проверить авторизацию, корень и чтение</button><button id="testwrite">Записать тестовый отчёт</button>
+<label>Каталог <select id="role"><option value="packages">Пакеты</option><option value="backups">Копии</option><option value="reports">Отчёты</option><option value="archive">Архив ZIP</option></select></label>
+<button id="list">Получить список</button>
+<label>Файл <select id="remote"></select></label>
+<button id="read">Открыть пакет</button><button id="download">Скачать файл</button>
+<button id="upload">Записать в выбранный каталог</button>
+<p>В reports отправляется последний отчёт, каталог packages доступен только для чтения. В backups сохраняется ZIP после локального копирования. В archive можно записать только проверенный ZIP через блок обновлений. Существующие файлы сохраняются.</p>
+<pre id="cloud" role="status"></pre></section>
+
+</article>
+<article id="copyPage" hidden><section><h2>Новая резервная копия</h2>
+<p>Выберите файлы визуализации или один ZIP с манифестом. Для ZIP сохраняются исходные проект и версия. Копии хранятся на сервере без шифрования.</p>
+<div class="row"><label>Проект<input id="copyProject" maxlength="80" value="Dashboard"></label><label>Версия<input id="copyVersion" value="1.0.0"></label></div>
+<label>Файлы <input type="file" id="copyFiles" multiple></label>
+<button id="createCopy">Сохранить локально</button>
+<button id="fromSelection">Скопировать выбранное в разделе «Файлы»</button></section>
+<section><h2>Локальные копии</h2>
+<div class="row"><label>Копия<select id="copyList"></select></label><label>Эталон<select id="copyBase"></select></label></div>
+<button id="verifyCopy">Проверить</button><button id="compareCopies">Сравнить</button>
+<button id="downloadCopy">Скачать ZIP</button><button id="uploadCopy">Выгрузить в Drive</button>
+<button id="restoreCopy">Подготовить ZIP восстановления</button>
+<pre id="copyResult" role="status"></pre></section>
+<section><h2>Совместимость с JSON</h2>
+<p>Копия содержит выбранные файлы пакета без шифрования. Восстановление заменяет выбор файлов в этой вкладке.</p>
+<button id="backup">Скачать JSON из раздела «Файлы»</button>
+<label>Локальная копия <input id="copy" type="file" accept=".json"></label>
+<button id="restore">Восстановить в браузере</button>
+<pre id="copies" role="status"></pre><div id="downloads"></div></section>
+
+</article>
+<article id="diagnosticsPage" hidden><section><h2>Диагностика</h2>
+<label><input id="writeTest" type="checkbox" style="width:auto"> Проверить запись новым тестовым отчётом в reports</label>
+<button id="diag">Запустить диагностику</button>
+<p>Отчёты сохраняются автоматически после каждой фоновой операции.</p>
+<label>Сохранённые отчёты <select id="reportList"></select></label>
+<button id="viewReport">Просмотреть</button><button id="save">Скачать отчёт</button><button id="sendReport">Отправить в Drive</button>
+<pre id="reportStatus"></pre><pre id="diagnostic" role="status"></pre></section></article>
+<article id="logPage" hidden><section><h2>Журнал операций</h2>
+<div class="row"><label>Дата UTC<input type="date" id="logDate"></label><label>Операция<select id="logType"><option value="">Все</option></select></label><label>Статус<select id="logStatus"><option value="">Все</option><option value="1">Успешно</option><option value="0">Ошибки</option></select></label></div>
+<button id="filter">Применить фильтры</button><button id="exportLog">Экспорт JSON</button><button id="clear">Очистить журнал</button>
+<details><summary>Перенос журнала 0.2.0</summary>
+<p>Выберите старый TXT-отчёт или оставьте поле пустым для чтения журнала этого браузера. Переносятся время, вид события и статус. Текст ошибок и имена файлов не отправляются.</p>
+<input id="oldLog" type="file" accept=".txt"><button id="importEvents">Перенести события</button></details>
+<pre id="filterResult"></pre><pre id="log"></pre></section></article>
+<article id="settingsPage" hidden><section><h2>Каталоги Google Drive</h2><div class="row">
+<label>Входящие пакеты <input id="packages" value="packages"></label>
+<label>Копии <input id="backups" value="backups"></label>
+<label>Отчёты <input id="reports" value="reports"></label>
+<label>Архив <input id="archive" value="archive"></label>
+</div>
+<button id="folders">Сохранить имена</button><button id="init">Создать выходные папки</button>
+
+<pre id="settingStatus"></pre></section>
+<section><h2>Ограничения и хранение</h2>
+<p>Снижение лимитов пакетов не удаляет копии. Старые отчёты и события сверх лимита удаляются при добавлении новых записей.</p>
+<div class="row"><label>Пакеты и копии, МиБ (1–256)<input id="limit-storage" type="number" min="1" max="256"></label><label>Файлов на ZIP (1–100)<input id="limit-files" type="number" min="1" max="100"></label><label>Объём файлов, МиБ (1–20)<input id="limit-volume" type="number" min="1" max="20"></label><label>Записей журнала (1–10000)<input id="limit-events" type="number" min="1" max="10000"></label><label>Отчётов (1–500)<input id="limit-reports" type="number" min="1" max="500"></label></div>
+<button id="limitsSave">Сохранить ограничения</button><pre id="limitResult"></pre></section></article>
+</main><script type="module" src="./app.js"></script></body></html>

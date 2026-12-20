@@ -1,6 +1,8 @@
 FROM python:3.12-alpine
+RUN apk add --no-cache ca-certificates rclone && mkdir -p /data
 WORKDIR /app
-COPY index.html /app/index.html
-USER 65534:65534
+ENV PYTHONUNBUFFERED=1
+COPY index.html app.js dashboard.js panels.js core.js drive.js server.py storage.py packages.py reviews.py operations.py jobs.py /app/
+RUN python -B -c "import server, sqlite3, zlib" && rclone version
 EXPOSE 8099
-CMD ["python", "-m", "http.server", "8099", "--bind", "0.0.0.0", "--directory", "/app"]
+CMD ["python", "-B", "server.py"]
