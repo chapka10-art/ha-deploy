@@ -3,6 +3,8 @@ import json
 import tempfile
 import threading
 import unittest
+import time
+from unittest.mock import patch
 from server import Server
 from storage import Store
 
@@ -34,6 +36,34 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("/service/state",{},{"X-HA-Deploy":"1","Host":"invalid"})[0],403)
         self.assertNotIn(b"hidden-value",self.request("/service/state",{})[1])
         self.assertEqual(self.request("/service/exec",{})[0],404)
+
+    def test_repeat_http_and_report(self):
+        started=threading.Event()
+        release=threading.Event()
+        def paused(*args):
+            started.set()
+            release.wait(3)
+            return {"files":[]}
+        with patch.object(self.server.ops.jobs,"dispatch",side_effect=paused):
+            status,first=self.request("/service/health",{})
+            self.assertEqual(status,202)
+            self.assertTrue(started.wait(1))
+            self.assertEqual(self.request("/service/health",{}),(202,first))
+            self.assertEqual(self.request("/service/state",{})[0],200)
+            self.assertEqual(len(json.loads(self.request("/service/jobs",{})[1])["jobs"]),1)
+            release.set()
+            for _ in range(100):
+                status,result=self.request("/service/poll",json.loads(first))
+                if status!=202:
+                    break
+                time.sleep(.01)
+            self.assertEqual(status,200)
+            ident=json.loads(first)["job"]
+            report=json.loads(self.request("/service/reports",{"id":ident})[1])
+            self.assertIn(ident,report["body"])
+            status,again=self.request("/service/health",{})
+            self.assertEqual(status,202)
+            self.assertNotEqual(first,again)
 
     def test_endpoints(self):
         self.assertEqual(self.request("/")[0],200)

@@ -1,26 +1,23 @@
-import {dashboard,diagnostics,reviewFile,clearCatalog} from './dashboard.js'
+import {panels,overview,activity} from './panels.js'
+import {dashboard,reviewFile,clearCatalog} from './dashboard.js'
 import {compare,inspect,backup,restore} from './core.js'
 import {service} from './drive.js'
 
 const el = id => document.getElementById(id)
-let log = [], connected = false
+let connected = false
 const roles = ['packages','backups','reports','archive']
-const localActions = ['compare','verify','hashes','backup','restore','diag']
-function render(rows) {
-  log = rows.map(([time,event,ok])=>time+' UTC · '+event+' · '+(ok?'OK':'Ошибка'))
-  el('log').textContent = log.join('\n')
-}
+const localActions = ['compare','verify','hashes','backup','restore']
 async function refresh(settings=false) {
   const state = await service('state')
   connected = state.connected
   el('connection').textContent = (connected?'Профиль сохранён':'Нет подключения')+' · HA-Deploy / '+state.root
   if (settings) for (const role of roles) el(role).value=state.folders[role]
-  render(state.log)
+  overview(state,settings)
 }
-async function record(id,ok) {
+async function record(id,ok,ms) {
   try {
-    if (localActions.includes(id)) render((await service('event',{event:id,ok})).log)
-    else await refresh()
+    if (localActions.includes(id)) await service('event',{event:id,ok,ms})
+    await refresh()
   } catch { el('connection').textContent='Сервер недоступен. Журнал не обновлён.' }
 }
 const ready = refresh(true).catch(()=>{el('connection').textContent='Сервер недоступен'})
@@ -31,23 +28,39 @@ function save(name, blob) {
   a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
+const locked=new Set()
 function action(id, target, fn) {
   const button = el(id)
   button.onclick = async () => {
     const out = el(target)
-    const controls = document.querySelectorAll('button,input,select')
-    controls.forEach(x=>x.disabled=true)
-    out.textContent = 'Выполняется…'
+    const group=['reviewStatus','delivery','changes'].includes(target)?'review':target
+    if(locked.has(group)) {el('notice').textContent='Операция этого раздела уже выполняется'; return}
+    locked.add(group)
+    const started=performance.now()
+    button.disabled=true
+    out.classList.remove('error')
+    el('notice').classList.remove('error')
+    el('notice').textContent=button.textContent+' · выполняется…'
+    out.textContent='Выполняется…'
+    activity()
     try {
       await ready
       const [summary, detail=''] = await fn()
       if (summary instanceof Node) out.replaceChildren(summary)
       else out.textContent = summary+'\n'+detail
-      await record(id,true)
+      el('notice').textContent=summary instanceof Node?'Различия показаны':summary
+      if(['updates','rescan','choose'].includes(id)){
+        el('homeStatus').textContent=out.textContent
+        el('updateStatus').textContent=out.textContent
+      }
+      await record(id,true,Math.round(performance.now()-started))
     } catch (error) {
       out.textContent = error instanceof SyntaxError ? 'Ошибка формата ответа' : error.message
-      await record(id,false)
-    } finally { controls.forEach(x=>x.disabled=false) }
+      out.classList.add('error')
+      el('notice').classList.add('error')
+      el('notice').textContent=out.textContent
+      await record(id,false,Math.round(performance.now()-started))
+    } finally { button.disabled=false; locked.delete(group) }
   }
 }
 
@@ -97,9 +110,6 @@ async function loadCopy(blob) {
 }
 action('restore','copies',()=>loadCopy(el('copy').files[0]))
 
-function report() {
-  return new Blob(['HA Deploy 0.3.0\n',diagnostics(),'\n',el('diagnostic').textContent,'\n',log.join('\n')])
-}
 const role = ()=>el('role').value
 const resetList = ()=>el('remote').replaceChildren()
 el('role').onchange = resetList
@@ -123,14 +133,14 @@ action('disconnect','cloud',async()=>{
   clearCatalog()
   return ['Профиль удалён']
 })
-action('folders','cloud',async()=>{
+action('folders','settingStatus',async()=>{
   const folders = Object.fromEntries(roles.map(r=>[r,el(r).value]))
   await service('folders',{folders})
   resetList()
   clearCatalog()
   return ['Настройки сохранены. Файлы не перемещались.']
 })
-action('init','cloud',async()=>{
+action('init','settingStatus',async()=>{
   if (!confirm('Создать папки в HA-Deploy по сохранённым настройкам?')) return ['Отменено']
   await service('init')
   return ['Каталоги подготовлены']
@@ -173,24 +183,19 @@ action('read','cloud',async()=>{
 action('upload','cloud',async()=>{
   const folder=role()
   if (folder==='archive') throw Error('Для archive используйте проверенный ZIP в блоке обновлений')
-  const blob=folder==='reports'?report():await backup(...selection())
-  if (!confirm('Отправить '+(folder==='reports'?'отчёт':'пакет')+' без шифрования в '+el('role').selectedOptions[0].text+'?'))
+  if (folder==='reports') {
+    const {items}=await service('reports')
+    if(!items.length) throw Error('Сначала запустите диагностику')
+    if(!confirm('Отправить последний отчёт '+items[0].ts+' UTC в reports?')) return ['Отменено']
+    const result=await service('sendReport',{id:items[0].id})
+    return ['Отчёт отправлен',result.name]
+  }
+  const blob=await backup(...selection())
+  if (!confirm('Отправить пакет без шифрования в '+el('role').selectedOptions[0].text+'?'))
     return ['Отправка отменена']
   const result=await service('write',{role:folder,blob})
   return ['Записан новый файл',result.name]
 })
-action('diag','diagnostic',async()=>{
-  let database='доступна'
-  try { await refresh() } catch { database='нет связи с сервером' }
-  return ['Диагностика HA Deploy 0.3.0',['Защищённый контекст: '+isSecureContext,
-    'SHA-256: '+!!crypto?.subtle,'Восстановление: '+(typeof DataTransfer==='function'),
-    'SQLite: '+database,'Профиль Drive: '+(connected?'сохранён':'отсутствует')].join('\n')]
-})
-action('clear','diagnostic',async()=>{
-  render((await service('clear')).log)
-  return ['Журнал очищен']
-})
-el('save').onclick = ()=>save('ha-deploy-report.txt',report())
-
 
 dashboard(action,save)
+panels(action,save,selection)

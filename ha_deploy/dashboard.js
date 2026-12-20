@@ -15,6 +15,8 @@ export function sortVersions(items) {
 
 async function history() {
   const {items}=await service('history')
+  const checked=items.find(r=>r.kind==='package')
+  if (checked) el('lastChecked').textContent=checked.project+' '+checked.version
   const label=r=>new Option(r.project+' · '+r.version+' · '+r.id.slice(0,8),r.id)
   const base=el('base').value
   el('base').replaceChildren(new Option('Предыдущая проверенная версия','auto'),...items.map(label))
@@ -30,6 +32,7 @@ function reset() {
 }
 export function clearCatalog() {
   candidates=[]
+  el('latest').textContent='Запросите список Drive'
   el('versions').replaceChildren()
   el('catalog').textContent=''
 }
@@ -68,26 +71,19 @@ async function choose() {
 }
 async function updates(){
   clearCatalog()
-  const {files}=await service('health')
-  const zips=files.filter(f=>/\.zip$/i.test(f.name))
+  const {catalog:zips}=await service('scan')
   const errors=[]
-  for (const {name,issue} of zips) {
-    if (issue) {
-      const reasons={size:'размер ZIP',name:'имя файла',duplicate:'дублирующееся имя'}
-      errors.push(name+' · отклонён · '+reasons[issue])
-      continue
-    }
-    el('catalog').textContent='Проверяю '+name
-    try {
-      candidates.push({...await service('probe',{name}),name})
-    } catch (e) {
-      if (!e.invalid) throw e
-      errors.push(name+' · отклонён · '+e.message)
-    }
+  const reasons={size:'размер ZIP',name:'имя файла',duplicate:'дублирующееся имя',checksum:'SHA-256',manifest:'манифест',structure:'структура ZIP'}
+  for(const item of zips) {
+    if(item.issue) errors.push(item.name+' · отклонён · '+(reasons[item.issue]||item.issue))
+    else candidates.push(item)
   }
   sortVersions(candidates)
+  const latest=new Map()
+  for(const r of candidates) if(!latest.has(r.project)) latest.set(r.project,r.version)
+  el('latest').textContent=Array.from(latest,([p,v])=>p+' '+v).join(' · ')||'Нет проверенных версий'
   el('versions').replaceChildren(...candidates.map(r=>new Option(r.project+' · '+r.version+' · '+r.name,r.name)))
-  el('catalog').textContent=['Проверено ZIP: '+zips.length+' · допущено: '+candidates.length,...errors].join('\n')
+  el('catalog').textContent=['Проверено ZIP: '+zips.length+' · допущено: '+candidates.length,...candidates.map(r=>r.project+' '+r.version+' · '+r.date+' · '+r.name+' · проверен'),...errors].join('\n')
   diagnostic='Проверка Drive · ZIP: '+zips.length+' · отклонено: '+errors.length
   if (!candidates.length) return ['Нет доступных проверенных пакетов']
   const first=candidates[0]
@@ -125,7 +121,7 @@ async function picture(path,side) {
 export function dashboard(action,save) {
   const loaded=history().catch(()=>{})
   for (const [id,fn] of Object.entries({
-    updates,choose,review:()=>reviewFile(selected('zipFile')),
+    updates,rescan:updates,choose,review:()=>reviewFile(selected('zipFile')),
     reopen:()=>service('reopen',{id:el('history').value,base:el('base').value}).then(show)
   })) action(id,'reviewStatus',async()=>{
     await loaded

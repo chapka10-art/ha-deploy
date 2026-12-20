@@ -29,7 +29,11 @@ async function smoke(){
   check(!el('verified').hidden && el('summary').textContent.includes('Demo'),el('reviewStatus').textContent)
   await click('detail')
   check(el('changes').querySelector('.plus'),'text diff')
-  await click('updates')
+  check(el('nav').children.length===8,'navigation')
+  const updating=click('updates')
+  el('nav').children[2].click()
+  check(!el('filesPage').hidden,'navigation during job')
+  await updating
   check(el('summary').textContent.includes('1.10.0'),el('reviewStatus').textContent)
   check(el('versions').options.length===2 && el('catalog').textContent.includes('broken.zip'),'catalog')
   el('paths').value='asset.svg'
@@ -58,16 +62,37 @@ async function smoke(){
   await click('restore')
   check(await el('pkg').files[0].text()==='private-sample','restore')
   check(el('downloads').children.length===1,'download')
+  pick('copyFiles',sample)
+  await click('createCopy')
+  check(el('copyList').options.length===1,'copy: '+el('copyResult').textContent)
+  await click('verifyCopy')
+  check(el('copyResult').textContent.includes('test.yaml'),'copy verify')
+  await click('restoreCopy')
+  check((await blob.text()).startsWith('PK'),'restore zip')
   await click('diag')
   await click('save')
   const report=await blob.text()
-  check(report.includes('SHA-256: true') && !report.includes('private-sample'),'report')
-  check(report.includes('SQLite: доступна') && report.includes(' · restore · OK'),'SQLite events')
+  check(report.includes('SHA-256: доступен') && !report.includes('private-sample'),'report')
+  check(report.includes('SQLite: доступна') && report.includes('Пакеты и копии'),'SQLite events')
+  el('logType').value='restore'
+  await click('filter')
+  check(el('log').textContent.includes('Восстановление JSON'),'filter')
+  await click('exportLog')
+  check(JSON.parse(await blob.text()).length===1,'export')
+  await click('limitsSave')
+  check(el('limitResult').textContent.includes('сохранены'),'settings')
   el('packages').value='Входящие'
   await click('folders')
-  check(el('cloud').textContent.includes('Настройки сохранены'),'folders')
+  check(el('settingStatus').textContent.includes('Настройки сохранены'),'folders')
   await click('clear')
   check(!el('log').textContent,'clear')
+  for(const button of document.querySelectorAll('button'))
+    check(typeof button.onclick==='function','missing action '+button.id)
+  for(const tab of el('nav').children){
+    tab.click()
+    check(document.querySelectorAll('article:not([hidden])').length===1,'section')
+    check(document.documentElement.scrollWidth<=innerWidth,'overflow '+tab.textContent+' '+innerWidth)
+  }
   document.title='PASS'
 }
 const dir=await mkdtemp(join(tmpdir(),'ha-browser-'))
@@ -85,7 +110,7 @@ const server=createServer(async(req,res)=>{
   }
   const path=req.url.slice(1)||'index.html'
   if(path==='demo.zip') return res.end(await readFile(new URL('../examples/demo-1.0.0.zip',import.meta.url)))
-  if(!['dashboard.js','index.html','app.js','drive.js','core.js','smoke.js'].includes(path)){
+  if(!['panels.js','dashboard.js','index.html','app.js','drive.js','core.js','smoke.js'].includes(path)){
     res.writeHead(404).end()
     return
   }
@@ -98,15 +123,15 @@ const server=createServer(async(req,res)=>{
 server.listen(0,'127.0.0.1')
 await once(server,'listening')
 try {
-  const child=spawn(process.argv[2],['--headless','--disable-background-networking','--no-first-run',
-    '--disable-gpu','--user-data-dir='+dir,'--dump-dom','--virtual-time-budget=8000',
+  const child=spawn(process.argv[2],['--headless','--window-size='+(process.argv[4]||'1280,800'),'--disable-background-networking','--no-first-run',
+    '--disable-gpu','--user-data-dir='+dir,'--dump-dom','--virtual-time-budget=30000',
     'http://127.0.0.1:'+server.address().port+'/'],{windowsHide:true,timeout:30000})
   let html=''
   child.stdout.setEncoding('utf8').on('data',x=>html+=x)
   child.stderr.resume()
   await once(child,'close')
   assert.equal(html.match(/<title>(.*?)<\/title>/)?.[1],'PASS')
-  console.log('PASS browser updates, image, inert JS, archive, version, ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
+  console.log('PASS browser navigation, local ZIP, restore, log filter/export, settings, updates, image, inert JS, archive, version, ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
 } finally {
   backend.kill()
   await once(backend,'close')

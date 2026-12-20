@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from jobs import Jobs, VERSION, ERRORS, reason, now
-from packages import Invalid, build, compare, legacy, require, verify, version
+from packages import Invalid, build, compare, legacy, require, verify
 from reviews import COMMANDS, Reviews
 from storage import DriveError, ROLES
 
@@ -54,6 +54,7 @@ class Operations:
         add("Версия интерфейса и сервера",VERSION if "HA Deploy "+VERSION in index else "расхождение",
             "HA Deploy "+VERSION in index)
         add("Сервер","доступен")
+        add("SHA-256","доступен на сервере")
         with closing(sqlite3.connect(self.store.db)) as db,db:
             valid=db.execute("PRAGMA quick_check").fetchone()[0]=="ok"
             db.execute("CREATE TABLE IF NOT EXISTS diagnostics(ts TEXT)")

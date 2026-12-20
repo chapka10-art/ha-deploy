@@ -11,7 +11,7 @@ from storage import Store, EVENTS, MAX, ROOT
 from operations import Operations, BACKGROUND
 from packages import Invalid
 
-ASSETS = {"dashboard.js":"text/javascript", "index.html":"text/html", "app.js":"text/javascript",
+ASSETS = {"panels.js":"text/javascript", "dashboard.js":"text/javascript", "index.html":"text/html", "app.js":"text/javascript",
           "core.js":"text/javascript", "drive.js":"text/javascript"}
 
 
