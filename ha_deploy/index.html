@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
 <title>HA Deploy 0.3.0</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px;background:#101820;color:#eef6fa;font:16px/1.5 system-ui}
@@ -12,12 +12,38 @@ h1,h2,p{margin:0 0 12px}h2{font-size:20px}small,p,label{color:#bfd2df}small{font
 button,input,select{font:inherit;max-width:100%;margin:5px 4px 5px 0;padding:9px;border-radius:8px;border:1px solid #547485;background:#10202c;color:inherit}
 button{background:#96ebd4;color:#10352e;cursor:pointer;font-weight:600}button:disabled{opacity:.5}
 label{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;color:#b9f4e3}
+.plus,.minus{display:block;padding:2px 6px}.plus{color:#bbf7d0;background:#104338}.minus{color:#fecaca;background:#542637}
+#images img{display:block;max-height:300px;max-width:100%;background:#fff}#images{display:flex;flex-wrap:wrap;gap:12px}
+#images figure{margin:0;max-width:46%}#verified{border-top:1px solid #547485;margin-top:12px;padding-top:12px}
 </style>
 </head>
 <body>
 <h1>HA Deploy <small>0.3.0</small></h1>
-<p>Проверка в браузере. Конфигурация и оборудование Home Assistant не используются.</p>
-<section><h2>Пакет визуализации</h2>
+<p>Проверка в изолированном хранилище. Конфигурация и оборудование Home Assistant не используются.</p>
+<section><h2>Обновления дашбордов</h2>
+<button id="updates">Проверить обновления дашбордов</button>
+<label>Версии Google Drive <select id="versions"></select></label>
+<button id="choose">Проверить выбранную версию</button>
+<pre id="catalog"></pre>
+<label>Эталон для сравнения <select id="base"><option value="auto">Предыдущая проверенная версия</option></select></label>
+<label>Эталон администратора <input id="referenceFile" type="file" accept=".zip,.json"></label>
+<button id="reference">Добавить эталон</button>
+<label>Пакет с manifest.json <input id="zipFile" type="file" accept=".zip"></label>
+<button id="review">Проверить ZIP</button>
+<label>Проверенные пакеты <select id="history"></select></label>
+<button id="reopen">Сравнить с эталоном</button>
+<pre id="reviewStatus" role="status"></pre>
+<div id="verified" hidden>
+<h2>Подготовка к ручной установке</h2>
+<p>Проверена целостность. Перед установкой проверьте содержимое и источник файлов.</p>
+<pre id="summary"></pre>
+<label>Состав и изменения <select id="paths"></select></label>
+<button id="detail">Показать различия</button><pre id="changes"></pre><div id="images"></div>
+<button id="retrieve">Скачать проверенный ZIP</button><button id="publish">Сохранить ZIP в archive</button>
+<button id="zipBackup">Записать ZIP в backups</button><button id="zipSend">Отправить ZIP в packages</button>
+<button id="diffReport">Скачать сводку</button>
+<pre id="delivery" role="status"></pre></div></section>
+<section><h2>Ручная проверка отдельных файлов</h2>
 <p>1–100 файлов до 20 МиБ суммарно. YAML, JSON, CSS, JS, PNG, JPEG, WebP или SVG. Имена латиницей без пробелов.</p>
 <label>Файлы <input id="pkg" type="file" multiple></label>
 <label>Эталон SHA-256 (необязательно) <input id="manifest" type="file" accept=".json"></label>
@@ -44,12 +70,13 @@ label{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:3
 <label>Архив <input id="archive" value="archive"></label>
 <button id="folders">Сохранить имена</button><button id="init">Создать недостающие папки</button>
 </details>
-<label>Каталог <select id="role"><option value="packages">Пакеты</option><option value="backups">Копии</option><option value="reports">Отчёты</option><option value="archive">Архив</option></select></label>
+<button id="health">Проверить авторизацию, корень и чтение</button><button id="testwrite">Записать тестовый отчёт</button>
+<label>Каталог <select id="role"><option value="packages">Пакеты</option><option value="backups">Копии</option><option value="reports">Отчёты</option><option value="archive">Архив ZIP</option></select></label>
 <button id="list">Получить список</button>
 <label>Файл <select id="remote"></select></label>
 <button id="read">Открыть пакет</button><button id="download">Скачать файл</button>
 <button id="upload">Записать в выбранный каталог</button>
-<p>В reports отправляется отчёт, в другие папки — выбранный пакет в формате JSON. Существующие файлы сохраняются.</p>
+<p>В reports отправляется отчёт, в packages и backups — выбранные файлы в JSON. В archive можно записать только проверенный ZIP через блок обновлений. Существующие файлы сохраняются.</p>
 <pre id="cloud" role="status"></pre></section>
 <section><h2>Диагностика и журнал</h2>
 <button id="diag">Проверить среду</button><button id="save">Скачать отчёт</button><button id="clear">Очистить журнал</button>

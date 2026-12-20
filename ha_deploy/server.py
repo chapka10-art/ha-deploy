@@ -11,7 +11,7 @@ from storage import DriveError, Store, ACTIONS, EVENTS, MAX, ROOT
 from reviews import COMMANDS, Reviews
 from packages import Invalid
 
-ASSETS = {"index.html":"text/html", "app.js":"text/javascript",
+ASSETS = {"dashboard.js":"text/javascript", "index.html":"text/html", "app.js":"text/javascript",
           "core.js":"text/javascript", "drive.js":"text/javascript"}
 
 

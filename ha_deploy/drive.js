@@ -1,7 +1,8 @@
 export async function service(action, params={}, send=fetch) {
-  const write = action==='write'
+  const write = ['write','review','reference'].includes(action)
   const headers = {'X-HA-Deploy':'1','Content-Type':write?'application/octet-stream':'application/json'}
-  if (write) headers['X-Folder']=params.role
+  if (params.base && write) headers['X-Base']=params.base
+  if (action==='write') headers['X-Folder']=params.role
   let response
   try {
     response = await send('./service/'+action,{
@@ -10,9 +11,28 @@ export async function service(action, params={}, send=fetch) {
     })
   } catch { throw Error('Нет соединения с сервером HA Deploy') }
   if (!response.ok) {
+    const {error} = await response.json().catch(()=>({}))
+    const messages = {
+      disconnected:'Подключите Google Drive', auth:'Авторизация истекла или отозвана. Повторите подключение.',
+      denied:'Нет доступа к папке либо не хватает прав', network:'Ошибка сети. Повторите запрос позже.',
+      rclone:'rclone недоступен', folder:'Проверьте папку packages и её уникальность',
+      structure:'Неверная структура ZIP или неподдерживаемый метод упаковки', size:'Ошибка размера или CRC',
+      count:'Недопустимое количество файлов', duplicate:'Повторяющийся путь или ключ',
+      path:'Недопустимый путь', extension:'Запрещённое расширение', special:'Ссылка или специальный файл',
+      manifest:'Нет корректного manifest.json', missing:'Не хватает заявленных файлов',
+      extra:'В ZIP есть незаявленные файлы', checksum:'SHA-256 не совпадает', ratio:'Превышен коэффициент сжатия',
+      version:'Нужна версия X.Y.Z', project:'Эталон относится к другому проекту',
+      stale:'Пакет в Drive изменился. Обновите список.', unknown:'Нет проверенной версии',
+      capacity:'Лимит локальных пакетов 256 МиБ исчерпан'
+    }
+    if (Object.hasOwn(messages,error)) {
+      const problem = Error(messages[error])
+      problem.invalid = response.status===422
+      throw problem
+    }
     if (response.status===413) throw Error('Превышен размер запроса')
     if (response.status===400) throw Error('Проверьте подключение, названия папок и выбранный файл')
     throw Error('Ошибка сервера или Google Drive. Проверьте авторизацию и доступ к папке')
   }
-  return action==='read' ? response.blob() : response.json()
+  return ['read','picture','retrieve'].includes(action) ? response.blob() : response.json()
 }

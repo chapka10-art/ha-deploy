@@ -24,9 +24,19 @@ async function smoke(){
   pick('pkg',sample)
   await click('verify')
   check(el('pkgout').textContent.includes('test.yaml'),'verification')
+  pick('zipFile',new File([await (await fetch('./demo.zip')).blob()],'demo.zip'))
+  await click('review')
+  check(!el('verified').hidden && el('summary').textContent.includes('Demo'),el('reviewStatus').textContent)
+  await click('detail')
+  check(el('changes').querySelector('.plus'),'text diff')
   let blob
   URL.createObjectURL=b=>{blob=b;return 'blob:dummy'}
   HTMLAnchorElement.prototype.click=()=>{}
+  await click('retrieve')
+  check(blob.size>200,'verified zip')
+  pick('zipFile',new File(['bad'],'bad.zip'))
+  await click('review')
+  check(el('verified').hidden,'rejection')
   await click('backup')
   pick('copy',new File([blob],'test.json'))
   el('pkg').value=''
@@ -56,11 +66,12 @@ const server=createServer(async(req,res)=>{
     for await(const chunk of req) chunks.push(chunk)
     const result=await fetch('http://127.0.0.1:'+port+req.url,{method:'POST',
       headers:{'X-HA-Deploy':req.headers['x-ha-deploy']||''},body:Buffer.concat(chunks)})
-    res.writeHead(result.status).end(await result.text())
+    res.writeHead(result.status).end(Buffer.from(await result.arrayBuffer()))
     return
   }
   const path=req.url.slice(1)||'index.html'
-  if(!['index.html','app.js','drive.js','core.js','smoke.js'].includes(path)){
+  if(path==='demo.zip') return res.end(await readFile(new URL('../examples/demo-1.0.0.zip',import.meta.url)))
+  if(!['dashboard.js','index.html','app.js','drive.js','core.js','smoke.js'].includes(path)){
     res.writeHead(404).end()
     return
   }
@@ -81,7 +92,7 @@ try {
   child.stderr.resume()
   await once(child,'close')
   assert.equal(html.match(/<title>(.*?)<\/title>/)?.[1],'PASS')
-  console.log('PASS browser comparison, package, backup, restore, diagnosis, report, clear')
+  console.log('PASS browser ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
 } finally {
   backend.kill()
   await once(backend,'close')

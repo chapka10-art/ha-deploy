@@ -1,3 +1,4 @@
+import {dashboard,diagnostics,reviewFile,clearCatalog} from './dashboard.js'
 import {compare,inspect,backup,restore} from './core.js'
 import {service} from './drive.js'
 
@@ -40,7 +41,8 @@ function action(id, target, fn) {
     try {
       await ready
       const [summary, detail=''] = await fn()
-      out.textContent = summary+'\n'+detail
+      if (summary instanceof Node) out.replaceChildren(summary)
+      else out.textContent = summary+'\n'+detail
       await record(id,true)
     } catch (error) {
       out.textContent = error instanceof SyntaxError ? 'Ошибка формата ответа' : error.message
@@ -96,7 +98,7 @@ async function loadCopy(blob) {
 action('restore','copies',()=>loadCopy(el('copy').files[0]))
 
 function report() {
-  return new Blob(['HA Deploy 0.3.0\n',el('diagnostic').textContent,'\n',log.join('\n')])
+  return new Blob(['HA Deploy 0.3.0\n',diagnostics(),'\n',el('diagnostic').textContent,'\n',log.join('\n')])
 }
 const role = ()=>el('role').value
 const resetList = ()=>el('remote').replaceChildren()
@@ -110,6 +112,7 @@ action('connect','cloud',async()=>{
   try { token=JSON.parse(text) } catch { throw Error('Введите OAuth JSON от rclone') }
   await service('connect',{token})
   resetList()
+  clearCatalog()
   return ['Подключение проверено и сохранено']
 })
 action('disconnect','cloud',async()=>{
@@ -117,12 +120,14 @@ action('disconnect','cloud',async()=>{
   if (!confirm('Удалить локальный профиль Drive?')) return ['Отменено']
   await service('disconnect')
   resetList()
+  clearCatalog()
   return ['Профиль удалён']
 })
 action('folders','cloud',async()=>{
   const folders = Object.fromEntries(roles.map(r=>[r,el(r).value]))
   await service('folders',{folders})
   resetList()
+  clearCatalog()
   return ['Настройки сохранены. Файлы не перемещались.']
 })
 action('init','cloud',async()=>{
@@ -149,6 +154,7 @@ action('download','cloud',async()=>{
 action('read','cloud',async()=>{
   if (role()==='reports') throw Error('Для отчёта используйте скачивание')
   const file=await remote()
+  if (/\.zip$/i.test(file.name)) return reviewFile(file)
   if (/\.json$/i.test(file.name)) {
     let obj
     try { obj=JSON.parse(await file.text()) } catch { throw Error('Некорректный JSON') }
@@ -166,6 +172,7 @@ action('read','cloud',async()=>{
 })
 action('upload','cloud',async()=>{
   const folder=role()
+  if (folder==='archive') throw Error('Для archive используйте проверенный ZIP в блоке обновлений')
   const blob=folder==='reports'?report():await backup(...selection())
   if (!confirm('Отправить '+(folder==='reports'?'отчёт':'пакет')+' без шифрования в '+el('role').selectedOptions[0].text+'?'))
     return ['Отправка отменена']
@@ -184,3 +191,6 @@ action('clear','diagnostic',async()=>{
   return ['Журнал очищен']
 })
 el('save').onclick = ()=>save('ha-deploy-report.txt',report())
+
+
+dashboard(action,save)
