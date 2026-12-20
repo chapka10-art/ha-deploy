@@ -92,6 +92,8 @@ class Handler(BaseHTTPRequestHandler):
             if action=="state":
                 result=dict(root=ROOT,folders=store.folders(),connected=store.config.exists(),
                             log=store.journal(),limits=store.settings(),jobs=ops.jobs.snapshot())
+            elif action=="partial":
+                result=ops.partial()
             elif action=="overview":
                 result=dict(last=store.overview("last"),catalog=store.overview("catalog") or [])
             elif action=="jobs":

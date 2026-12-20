@@ -48,6 +48,7 @@ class Store:
             db.execute("CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,ts TEXT,action TEXT,body TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY,action TEXT,ts TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS overview(key TEXT PRIMARY KEY, value TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS scan_items(pos INTEGER PRIMARY KEY, source TEXT, result TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS copies(id TEXT PRIMARY KEY,ts TEXT)")
             db.executemany("INSERT OR IGNORE INTO folders VALUES (?,?)", [(r,r) for r in ROLES])
 
@@ -88,6 +89,8 @@ class Store:
     def overview(self,key,value=None):
         with closing(sqlite3.connect(self.db)) as db,db:
             if value is not None:
+                if key=="catalog":
+                    db.execute("DELETE FROM scan_items")
                 db.execute("INSERT OR REPLACE INTO overview VALUES(?,?)",(key,json.dumps(value)))
             row=db.execute("SELECT value FROM overview WHERE key=?",(key,)).fetchone()
             return json.loads(row[0]) if row else None
@@ -255,10 +258,18 @@ class Store:
         matches = [f for f in files if f["name"] == name]
         if action != "read" or len(matches) != 1:
             raise ValueError("file")
+        return self.read_known(role,matches[0])
+
+    def read_known(self,role,row):
+        # Only called with a server-side snapshot or a fresh unique listing.
+        name=row["name"]
+        if not valid_name(name) or not 0<=row["size"]<=MAX:
+            raise ValueError("file")
+        base="deploy:"+self.folders()[role]
         with tempfile.TemporaryFile(dir=self.path) as out:
             self.run("cat", base+"/"+name, "--count", str(MAX+1), output=out)
             out.seek(0)
             raw = out.read(MAX+1)
-        if len(raw) != matches[0]["size"]:
+        if len(raw) != row["size"]:
             raise ValueError("size")
         return raw

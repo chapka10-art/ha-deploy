@@ -74,7 +74,7 @@ async function choose() {
 function populate(zips){
   clearCatalog()
   const errors=[]
-  const reasons={size:'размер ZIP',name:'имя файла',duplicate:'дублирующееся имя',checksum:'SHA-256',manifest:'манифест',structure:'структура ZIP'}
+  const reasons={denied:'нет доступа',stale:'изменился размер',size:'размер ZIP',name:'имя файла',duplicate:'дублирующееся имя',checksum:'SHA-256',manifest:'манифест',structure:'структура ZIP'}
   for(const item of zips) {
     if(item.issue) errors.push(item.name+' · отклонён · '+(reasons[item.issue]||item.issue))
     else candidates.push(item)
@@ -88,10 +88,27 @@ function populate(zips){
   diagnostic='Проверка Drive · ZIP: '+zips.length+' · отклонено: '+errors.length
 }
 
+async function showPartial() {
+  const part=await service('partial')
+  if(!part.total) return
+  const message='Сохранено '+part.done+' из '+part.total+'. Запустите обновление для продолжения.'
+  populate(part.items)
+  el('catalog').textContent=message+'\n'+el('catalog').textContent
+  el('latest').textContent='Проверка не завершена'
+  el('homeStatus').textContent=message
+}
 async function updates(){
-  clearCatalog()
-  const {catalog}=await service('scan')
-  populate(catalog)
+  let batch
+  try {
+    do {
+      batch=await service('scan')
+      el('catalog').textContent='Обработано ZIP: '+batch.done+' из '+batch.total
+    } while(!batch.complete)
+  } catch(e) {
+    await showPartial()
+    throw e
+  }
+  populate(batch.catalog)
   if (!candidates.length) return ['Нет доступных проверенных пакетов']
   const first=candidates[0]
   if (candidates.some(r=>r.project!==first.project))
@@ -130,6 +147,7 @@ export function dashboard(action,save) {
     const {last,catalog}=await service('overview')
     if(last) el('lastChecked').textContent=last
     if(catalog.length) populate(catalog)
+    await showPartial()
   }).catch(()=>{})
   for (const [id,fn] of Object.entries({
     updates,rescan:updates,choose,review:()=>reviewFile(selected('zipFile')),

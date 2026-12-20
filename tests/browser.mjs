@@ -35,7 +35,7 @@ async function smoke(){
   check(!el('filesPage').hidden,'navigation during job')
   await updating
   check(el('summary').textContent.includes('1.10.0'),el('reviewStatus').textContent)
-  check(el('versions').options.length===2 && el('catalog').textContent.includes('broken.zip'),'catalog')
+  check(el('versions').options.length===2 && el('catalog').textContent.includes('broken.zip') && el('catalog').textContent.includes('bad-12.zip'),'catalog')
   el('paths').value='asset.svg'
   await click('detail')
   check(el('images').querySelector('img')?.naturalWidth===32,'preview '+el('changes').textContent)

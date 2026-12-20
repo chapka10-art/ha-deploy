@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from jobs import Jobs, VERSION, ERRORS, reason, now
-from packages import Invalid, build, compare, legacy, require, verify
+from packages import digest, Invalid, build, compare, legacy, require, verify
 from reviews import COMMANDS, Reviews
 from storage import DriveError
 
@@ -104,25 +104,65 @@ class Operations:
             add(r["ts"]+" UTC",r["error"] if r["error"] in ERRORS.values() else "Ошибка операции")
         return dict(checks="\n".join(checks),faults=faults)
 
-    def dispatch(self,action,p,raw,progress):
-        s=self.store
-        progress(10)
-        if action=="scan":
-            files=self.reviews.call("health",{},b"")["files"]
-            catalog=[]
-            for n,row in enumerate(files):
-                progress(15+int(n*70/len(files)))
+    def partial(self):
+        with closing(sqlite3.connect(self.store.db)) as db:
+            total=db.execute("SELECT COUNT(*) FROM scan_items").fetchone()[0]
+            done=[json.loads(r[0]) for r in db.execute(
+                "SELECT result FROM scan_items WHERE result IS NOT NULL ORDER BY pos")]
+        return dict(total=total,done=len(done),items=done)
+
+    def scan(self,progress):
+        # A session survives timeouts and process restarts. Keep the last complete
+        # overview until all entries in the new snapshot have been processed.
+        with closing(sqlite3.connect(self.store.db)) as db:
+            total=db.execute("SELECT COUNT(*) FROM scan_items").fetchone()[0]
+            if not total:
+                files=self.reviews.call("health",{},b"")["files"]
+                total=len(files)
+                with db:
+                    db.executemany("INSERT INTO scan_items(pos,source) VALUES(?,?)",
+                                   ((i,json.dumps(row)) for i,row in enumerate(files)))
+            pending=db.execute("SELECT pos,source FROM scan_items WHERE result IS NULL "
+                               "ORDER BY pos LIMIT 12").fetchall()
+            batch=[]
+            done=total
+            for pos,source in pending:
+                progress(15+int(pos*75/total))
+                row=json.loads(source)
                 item={"name":row["name"]}
                 if row.get("issue"):
                     item["issue"]=row["issue"]
                 else:
                     try:
-                        item.update(self.reviews.call("probe",row,b""))
+                        data=self.store.read_known("packages",row)
+                        manifest,_=verify(data)
+                        item.update(id=digest(data),project=manifest["project"],
+                                    version=manifest["version"],date=manifest["date"])
                     except Invalid as exc:
                         item["issue"]=reason(exc)
-                catalog.append(item)
+                    except ValueError:
+                        item["issue"]="stale"
+                    except DriveError as exc:
+                        if str(exc)!="denied":
+                            raise
+                        item["issue"]="denied"
+                with db:
+                    db.execute("UPDATE scan_items SET result=? WHERE pos=?",(json.dumps(item),pos))
+                batch.append(item)
+                done=pos+1
+                if self.store.remaining()<30:
+                    break
+        if done==total:
+            catalog=self.partial()["items"]
             self.store.overview("catalog",catalog)
-            return {"catalog":catalog}
+            return dict(catalog=catalog,complete=True,done=done,total=total)
+        return dict(catalog=batch,complete=False,done=done,total=total)
+
+    def dispatch(self,action,p,raw,progress):
+        s=self.store
+        progress(10)
+        if action=="scan":
+            return self.scan(progress)
         if action=="diagnose":
             return self.diagnose(p,progress)
         if action=="sendReport":

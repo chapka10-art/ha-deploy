@@ -119,3 +119,37 @@ class OperationsTests(unittest.TestCase):
             rec=Store(d).records({})[0]
             self.assertEqual(rec["action"],"compare")
             self.assertTrue(rec["id"])
+
+    def test_scan_checkpoint_and_restart(self):
+        data=sample()
+        rows=[dict(name=f"demo-{n}.zip",size=len(data)) for n in range(31)]
+        called=[]
+        def fetch(role,row):
+            called.append(row["name"])
+            return data
+        def expire(percent):
+            if len(called)==5:
+                raise TimeoutError()
+        with patch.object(self.store,"health",return_value={"files":rows}), patch.object(self.store,"read_known",side_effect=fetch):
+            with self.assertRaises(TimeoutError):
+                self.ops.scan(expire)
+        self.assertEqual(self.ops.partial()["done"],5)
+        second=Operations(Store(self.store.path))
+        self.addCleanup(second.jobs.close)
+        with patch.object(second.store,"read_known",side_effect=fetch):
+            result=second.scan(lambda _:None)
+            self.assertFalse(result["complete"])
+            while not result["complete"]:
+                result=second.scan(lambda _:None)
+        self.assertEqual(called,[r["name"] for r in rows])
+        self.assertEqual(len(result["catalog"]),31)
+        self.assertEqual(second.store.overview("catalog"),result["catalog"])
+        self.assertEqual(second.partial()["total"],0)
+
+    def test_scan_profile_change_discards_partial(self):
+        files=[dict(name=f"file-{n}.zip",size=0) for n in range(20)]
+        with patch.object(self.store,"health",return_value={"files":files}):
+            self.ops.scan(lambda _:None)
+        self.assertEqual(self.ops.partial()["done"],12)
+        self.ops.dispatch("disconnect",{},b"",lambda _:None)
+        self.assertEqual(self.ops.partial()["total"],0)

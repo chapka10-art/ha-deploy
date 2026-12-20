@@ -15,7 +15,8 @@ MOCK = {
         "large.yaml":b"line\n"*1200+b"last-line",
         "static.js":b"document.title='EXECUTED'",
     }),
-    "broken.zip":b"invalid"
+    "broken.zip":b"invalid",
+    **{f"bad-{n}.zip":b"invalid" for n in range(13)}
 }
 
 
