@@ -181,9 +181,52 @@ def compare(old,new):
     return result
 
 
-def lines(a,b):
-    # Bounded preview; the hashes above always cover the complete files.
-    left,right = [v[:65536].decode("utf-8","replace").splitlines(keepends=True) for v in (a,b)]
-    diff = difflib.unified_diff(left[:1000],right[:1000],n=2,lineterm="")
-    return dict(lines=[line.rstrip("\n") for line in diff],
-                limited=max(len(a),len(b))>65536 or max(len(left),len(right))>1000)
+PAGE_ROWS = 160
+PAGE_BYTES = 16384
+
+
+def window(data, offset):
+    require(type(offset) is int and 0 <= offset <= len(data), "cursor")
+    rows, ends = [], [offset]
+    stop = min(len(data), offset+PAGE_BYTES)
+    while offset < stop and len(rows) < PAGE_ROWS:
+        newline = data.find(b"\n",offset,stop)
+        if newline < 0 and stop < len(data) and rows:
+            break
+        end = newline+1 if newline >= 0 else stop
+        if end == stop and end < len(data):
+            # Leave a split UTF-8 character for the next chunk.
+            for _ in range(3):
+                if end <= offset+1 or data[end] & 0xC0 != 0x80:
+                    break
+                end -= 1
+        rows.append(data[offset:end])
+        ends.append(end)
+        offset=end
+    return rows,ends
+
+
+def lines(a,b,cursor=None):
+    """Bounded alignment with byte offsets into immutable verified files."""
+    if cursor is None:
+        cursor=[0,0]
+    require(isinstance(cursor,list) and len(cursor)==2,"cursor")
+    left,x=window(a,cursor[0])
+    right,y=window(b,cursor[1])
+    ops=difflib.SequenceMatcher(None,left,right,autojunk=False).get_opcodes()
+    # Defer an unmatched tail after an aligned block to preserve shifted lines.
+    if len(ops)>1 and ops[-1][0]!="equal" and (x[-1]<len(a) or y[-1]<len(b)):
+        ops.pop()
+    result=[]
+    i=j=0
+    for op,start,i,other,j in ops:
+        if op=="equal":
+            result.extend((" ",row) for row in left[start:i])
+        else:
+            result.extend(("-",row) for row in left[start:i])
+            result.extend(("+",row) for row in right[other:j])
+    following = [x[i],y[j]] if x[i]<len(a) or y[j]<len(b) else None
+    return dict(lines=[prefix+row.removesuffix(b"\n").decode("utf8","backslashreplace")
+                       for prefix,row in result],
+                endings=[row.endswith(b"\n") for _,row in result],
+                next=following,offsets=cursor)

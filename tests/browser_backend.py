@@ -12,6 +12,7 @@ MOCK = {
     "aaa.zip": sample("1.10.0",{
         "views/main.yaml":b"title: Updated\n",
         "asset.svg":b'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="10"/></svg>',
+        "large.yaml":b"line\n"*1200+b"last-line",
         "static.js":b"document.title='EXECUTED'",
     }),
     "broken.zip":b"invalid"

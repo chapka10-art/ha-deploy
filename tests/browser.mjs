@@ -39,6 +39,13 @@ async function smoke(){
   el('paths').value='asset.svg'
   await click('detail')
   check(el('images').querySelector('img')?.naturalWidth===32,'preview '+el('changes').textContent)
+  el('paths').value='large.yaml'
+  await click('detail')
+  check(!el('paging').hidden,'paging')
+  for(let page=0;page<10&&!el('nextDiff').hidden;page++) await click('nextDiff')
+  check(el('changes').textContent.includes('last-line'),'last diff page')
+  await click('prevDiff')
+  check(!el('nextDiff').hidden,'previous diff page')
   el('paths').value='static.js'
   await click('detail')
   check(el('changes').textContent.includes('EXECUTED') && document.title!=='EXECUTED','inert JS')

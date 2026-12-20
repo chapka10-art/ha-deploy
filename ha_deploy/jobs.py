@@ -14,6 +14,7 @@ from storage import DriveError
 
 VERSION = "0.3.0"
 ERRORS = {
+    "cursor":"Недопустимая позиция страницы",
     "auth":"Повторите авторизацию Google Drive", "network":"Сеть недоступна",
     "denied":"Доступ запрещён или папка недоступна", "timeout":"Истекло время операции",
     "disconnected":"Drive не подключён", "rclone":"rclone недоступен",

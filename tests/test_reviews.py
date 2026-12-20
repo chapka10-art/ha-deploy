@@ -79,3 +79,13 @@ class ReviewTests(unittest.TestCase):
             with patch("storage.subprocess.run",side_effect=subprocess.CalledProcessError(1,[],stderr=error)):
                 with self.assertRaisesRegex(DriveError,"^"+reason+"$"):
                     self.store.health()
+
+    def test_auto_reference_uses_version_not_arrival(self):
+        older=self.review.process(sample("1.10.0"))
+        self.review.process(sample("1.9.9"))
+        self.review.process(sample("2.0.0"))
+        self.review.process(sample("1.11.0",{"x.css":b"alternate"}))
+        selected=self.review.process(sample("1.11.0"),"auto")
+        self.assertEqual(selected["base"],older["id"])
+        self.assertEqual(self.review.process(sample("0.1.0"),"auto")["base"],"")
+        self.assertEqual(self.review.process(sample("0.1.0"),older["id"])["base"],older["id"])

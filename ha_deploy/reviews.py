@@ -54,7 +54,9 @@ class Reviews:
         latest = max(previous,key=lambda r:version(r["version"]),default=None)
         candidate = digest(raw)
         if base=="auto":
-            base = next((r["id"] for r in previous if r["id"]!=candidate), "")
+            older = (r for r in previous if version(r["version"]) < version(m["version"]))
+            predecessor = max(older,key=lambda r:version(r["version"]),default=None)
+            base = predecessor["id"] if predecessor else ""
         old = {}
         if base:
             _,ref,old = self.load(base,True)
@@ -120,4 +122,4 @@ class Reviews:
         require(path in old or path in files,"path")
         if action=="picture":
             return (old if p["side"]=="before" else files)[path]
-        return lines(old.get(path,b""),files.get(path,b""))
+        return lines(old.get(path,b""),files.get(path,b""),p.get("cursor"))

@@ -27,6 +27,7 @@ function reset() {
   current=undefined
   diagnostic=''
   el('verified').hidden=true
+  el('paging').hidden=true
   el('images').replaceChildren()
   for (const id of ['changes','delivery','summary']) el(id).textContent=''
 }
@@ -156,28 +157,44 @@ export function dashboard(action,save) {
     if (!confirm('Создать новый тестовый отчёт в reports?')) return ['Отменено']
     return ['Запись подтверждена',(await service('testwrite')).name]
   })
+  let cursors=[null], page=0, next=null
   el('paths').onchange=()=>{
+    cursors=[null]; page=0; next=null
+    el('paging').hidden=true
     el('changes').textContent=''
     el('images').replaceChildren()
   }
-  action('detail','changes',async()=>{
-    el('paths').onchange()
+  async function renderDiff(index,cursor) {
     const row=current.rows[el('paths').selectedIndex]
     if (row.image) {
       for (const key of ['before','after']) if(row[key]) await picture(row.path,key)
       return [display(row)]
     }
-    const {lines,limited}=await service('detail',{...pair(),path:row.path})
+    const {lines,endings,next:following}=await service('detail',{...pair(),path:row.path,cursor})
+    if(el('paths').value!==row.path) throw Error('Выберите файл повторно')
+    page=index
+    cursors[page]=cursor
+    next=following
+    el('paging').hidden=!next && page===0
+    el('prevDiff').hidden=page===0
+    el('nextDiff').hidden=!next
+    el('pageNumber').textContent='Страница '+(page+1)
     const pre=document.createElement('pre')
-    pre.textContent=display(row)+(limited?'\nПоказаны первые 1000 строк, до 64 КиБ':'')+'\n'
-    for (const line of lines) {
+    pre.textContent=display(row)+'\n'
+    for (const [i,line] of lines.entries()) {
       const span=document.createElement('span')
       span.className=line.startsWith('+')?'plus':line.startsWith('-')?'minus':''
-      span.textContent=line+'\n'
+      span.textContent=line+(endings[i]?'':' ⟨без LF⟩')+'\n'
       pre.append(span)
     }
     return [pre]
+  }
+  action('detail','changes',()=>{
+    el('paths').onchange()
+    return renderDiff(0,null)
   })
+  action('prevDiff','changes',()=>renderDiff(page-1,cursors[page-1]))
+  action('nextDiff','changes',()=>renderDiff(page+1,next))
   action('retrieve','delivery',async()=>{
     const blob=await service('retrieve',pair())
     save('dashboard-'+current.manifest.version+'.zip',blob)

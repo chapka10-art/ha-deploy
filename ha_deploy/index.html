@@ -69,7 +69,8 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <p>Проверена целостность. Перед установкой проверьте содержимое и источник файлов.</p>
 <pre id="summary"></pre>
 <label>Состав и изменения <select id="paths"></select></label>
-<button id="detail">Показать различия</button><pre id="changes"></pre><div id="images"></div>
+<button id="detail">Показать различия</button><span id="paging" hidden><button id="prevDiff">Назад</button>
+<span id="pageNumber"></span> <button id="nextDiff">Далее</button></span><pre id="changes"></pre><div id="images"></div>
 <button id="retrieve">Скачать проверенный ZIP</button><button id="publish">Сохранить ZIP в archive</button>
 <button id="zipBackup">Записать ZIP в backups</button>
 <button id="diffReport">Скачать сводку</button>

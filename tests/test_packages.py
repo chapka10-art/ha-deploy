@@ -78,3 +78,25 @@ class PackageTests(unittest.TestCase):
         self.assertIn("+new",lines(b"old",b"new")["lines"])
         with self.assertRaises(Invalid):
             legacy(b"{}")
+
+    def test_complete_diff_pages(self):
+        original=("текст "*110+"\n")*1400
+        a=(original+"прежний").encode()
+        b=(original+"новый"+"€"*30000).encode()
+        left,right=[],[]
+        cursor=None
+        for _ in range(200):
+            result=lines(a,b,cursor)
+            self.assertLessEqual(len(result["lines"]),320)
+            for row,lf in zip(result["lines"],result["endings"]):
+                text=row[1:]+("\n" if lf else "")
+                if row[0]!="+": left.append(text)
+                if row[0]!="-": right.append(text)
+            if result["next"] is None: break
+            self.assertNotEqual(result["next"],cursor)
+            cursor=result["next"]
+        self.assertEqual("".join(left).encode(),a)
+        self.assertEqual("".join(right).encode(),b)
+        for wrong in (True,[-1,0],[0,len(b)+1],[False,0],[0],{}):
+            with self.assertRaises(Invalid):
+                lines(a,b,wrong)
