@@ -46,10 +46,14 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(Path(__file__).with_name(name).read_bytes(),200,ASSETS[name]+"; charset=utf-8")
 
     def do_POST(self):
-        if self.headers.get("X-HA-Deploy") != "1" or not self.path.startswith("/service/"):
-            return self.reply({},403)
-        if self.server.peer == "127.0.0.1" and self.headers.get("Host") not in {
-                "127.0.0.1:"+str(self.server.server_port), "localhost:"+str(self.server.server_port)}:
+        allowed = self.headers.get("X-HA-Deploy") == "1" and self.path.startswith("/service/")
+        if self.server.peer == "127.0.0.1":
+            allowed = allowed and self.headers.get("Host") in {
+                "127.0.0.1:"+str(self.server.server_port), "localhost:"+str(self.server.server_port)}
+        if not allowed:
+            length = self.headers.get("Content-Length", "")
+            if length.isascii() and length.isdecimal() and len(length) <= 5 and int(length) <= 65536:
+                self.rfile.read(int(length))
             return self.reply({},403)
         action = self.path[9:]
         store = self.server.store

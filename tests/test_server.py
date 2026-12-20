@@ -19,7 +19,7 @@ class HTTPTests(unittest.TestCase):
 
     def request(self,path,payload=None,headers=None):
         client = http.client.HTTPConnection(*self.server.server_address,timeout=3)
-        client.request("GET" if payload is None else "POST",path,json.dumps(payload),
+        client.request("GET" if payload is None else "POST",path,None if payload is None else json.dumps(payload),
                        {"X-HA-Deploy":"1"} if headers is None else headers)
         res = client.getresponse()
         data = res.read()
