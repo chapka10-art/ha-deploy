@@ -4,7 +4,7 @@ const el=id=>document.getElementById(id)
 const titles=['Главная','Обновления','Файлы','Google Drive','Резервные копии','Диагностика','Журнал','Настройки']
 const names={
   scan:'Поиск обновлений',select:'Загрузка версии',health:'Проверка Drive',testwrite:'Запись отчёта',
-  reference:'Эталон',probe:'Манифест',review:'Проверка ZIP',publish:'Отправка пакета',
+  diag:'Диагностика 0.2.0',reference:'Эталон',probe:'Манифест',review:'Проверка ZIP',publish:'Отправка пакета',
   retrieve:'Скачивание ZIP',detail:'Различия',picture:'Изображение',reopen:'Повторная проверка',
   connect:'Подключение',disconnect:'Отключение',init:'Создание папок',list:'Список Drive',
   read:'Чтение Drive',write:'Запись Drive',compare:'Сравнение',verify:'Контрольные суммы',
@@ -119,6 +119,23 @@ export function panels(action,save,selection) {
     el('nav').append(b)
   })
   for(const [key,name] of Object.entries(names)) el('logType').add(new Option(name,key))
+  action('importEvents','filterResult',async()=>{
+    const file=el('oldLog').files[0]
+    if(file?.size>1048576) throw Error('Отчёт больше 1 МиБ')
+    const lines=file?(await file.text()).split(/\r?\n/):JSON.parse(localStorage.getItem('haDeployPreviewLog')||'[]')
+    const rows=[]
+    for(const line of lines.slice(0,100)){
+      const match=/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) (Сравнение завершено|Проверено файлов|Локальная диагностика завершена|Ошибка проверки|Ошибка пакета)/.exec(line)
+      if(!match) continue
+      const [,stamp,event]=match
+      const type=/пакета|файлов/.test(event)?'verify':event.startsWith('Локальная')?'diag':'compare'
+      rows.push([stamp,type,!event.startsWith('Ошибка')])
+    }
+    if(!rows.length) throw Error('Нет событий 0.2.0. Выберите сохранённый TXT-отчёт.')
+    const result=await service('importEvents',{rows})
+    await journal()
+    return ['Добавлено событий: '+result.imported]
+  })
   action('filter','filterResult',journal)
   action('exportLog','filterResult',async()=>{
     await journal()

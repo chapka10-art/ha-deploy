@@ -134,6 +134,9 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <article id="logPage" hidden><section><h2>Журнал операций</h2>
 <div class="row"><label>Дата UTC<input type="date" id="logDate"></label><label>Операция<select id="logType"><option value="">Все</option></select></label><label>Статус<select id="logStatus"><option value="">Все</option><option value="1">Успешно</option><option value="0">Ошибки</option></select></label></div>
 <button id="filter">Применить фильтры</button><button id="exportLog">Экспорт JSON</button><button id="clear">Очистить журнал</button>
+<details><summary>Перенос журнала 0.2.0</summary>
+<p>Выберите старый TXT-отчёт или оставьте поле пустым для чтения журнала этого браузера. Переносятся время, вид события и статус. Текст ошибок и имена файлов не отправляются.</p>
+<input id="oldLog" type="file" accept=".txt"><button id="importEvents">Перенести события</button></details>
 <pre id="filterResult"></pre><pre id="log"></pre></section></article>
 <article id="settingsPage" hidden><section><h2>Каталоги Google Drive</h2><div class="row">
 <label>Входящие пакеты <input id="packages" value="packages"></label>

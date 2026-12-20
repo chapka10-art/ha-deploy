@@ -94,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
                 result=dict(last=store.overview("last"),catalog=store.overview("catalog") or [])
             elif action=="jobs":
                 result={"jobs":ops.jobs.snapshot()}
+            elif action=="importEvents":
+                result=store.import_events(params["rows"])
             elif action=="records":
                 result={"items":store.records(params)}
             elif action=="reports":

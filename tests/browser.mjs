@@ -84,6 +84,12 @@ async function smoke(){
   el('packages').value='Входящие'
   await click('folders')
   check(el('settingStatus').textContent.includes('Настройки сохранены'),'folders')
+  el('logType').value=''
+  pick('oldLog',new File(['2026-01-03T02:03:04.000Z Ошибка пакета: private-sample'],'old.txt'))
+  await click('importEvents')
+  check(el('log').textContent.includes('Импорт 0.2.0')&&!el('log').textContent.includes('private-sample'),'legacy log')
+  await click('importEvents')
+  check(el('filterResult').textContent.includes('событий: 0'),'legacy duplicate')
   await click('clear')
   check(!el('log').textContent,'clear')
   for(const button of document.querySelectorAll('button'))
@@ -93,13 +99,22 @@ async function smoke(){
     check(document.querySelectorAll('article:not([hidden])').length===1,'section')
     check(document.documentElement.scrollWidth<=innerWidth,'overflow '+tab.textContent+' '+innerWidth)
   }
-  document.title='PASS'
+  parent.document.title='PASS '+innerWidth+'x'+innerHeight
 }
 const dir=await mkdtemp(join(tmpdir(),'ha-browser-'))
 const backend=spawn(process.argv[3] || 'python',['-B','../tests/browser_backend.py',dir],
   {cwd:new URL('../ha_deploy/',import.meta.url),windowsHide:true,timeout:45000})
 const [port]=await once(createInterface({input:backend.stdout}),'line')
+const size=process.argv[4]||'1280,800'
+assert.match(size,/^\d+,\d+$/)
+const [width,height]=size.split(',')
 const server=createServer(async(req,res)=>{
+  if(req.url==='/'){
+    res.setHeader('Content-Type','text/html')
+    return res.end('<!doctype html><title>Running</title><iframe width="'+width+'" height="'+height+'" src="/ingress/test/"></iframe>')
+  }
+  if(!req.url.startsWith('/ingress/test/')) return res.writeHead(404).end()
+  req.url=req.url.slice('/ingress/test'.length)
   if(req.url.startsWith('/service/')){
     const chunks=[]
     for await(const chunk of req) chunks.push(chunk)
@@ -115,7 +130,7 @@ const server=createServer(async(req,res)=>{
     return
   }
   res.setHeader('Content-Type',path.endsWith('.js')?'text/javascript':'text/html')
-  if(path==='smoke.js') return res.end('('+smoke+')().catch(e=>document.title="FAIL "+e.message)')
+  if(path==='smoke.js') return res.end('('+smoke+')().catch(e=>parent.document.title="FAIL "+e.message)')
   let source=await readFile(new URL('../ha_deploy/'+path,import.meta.url),'utf8')
   if(path==='index.html') source=source.replace('</body>','<script type="module" src="./smoke.js"></script></body>')
   res.end(source)
@@ -130,8 +145,10 @@ try {
   child.stdout.setEncoding('utf8').on('data',x=>html+=x)
   child.stderr.resume()
   await once(child,'close')
-  assert.equal(html.match(/<title>(.*?)<\/title>/)?.[1],'PASS')
-  console.log('PASS browser navigation, local ZIP, restore, log filter/export, settings, updates, image, inert JS, archive, version, ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
+  const title=html.match(/<title>(.*?)<\/title>/)?.[1]||'missing title'
+  assert.equal(title,'PASS '+width+'x'+height)
+  console.log(title)
+  console.log('PASS legacy log, duplicate import, browser navigation, local ZIP, restore, log filter/export, settings, updates, image, inert JS, archive, version, ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
 } finally {
   backend.kill()
   await once(backend,'close')

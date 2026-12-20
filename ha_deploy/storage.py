@@ -92,7 +92,30 @@ class Store:
                         continue
                     db.execute("INSERT INTO reports VALUES(?,datetime('now'),?,?)",(ident,action,report))
                 db.execute(f"DELETE FROM {table} WHERE rowid NOT IN "
-                           f"(SELECT rowid FROM {table} ORDER BY rowid DESC LIMIT ?)",(count,))
+                           f"(SELECT rowid FROM {table} ORDER BY ts DESC,rowid DESC LIMIT ?)",(count,))
+
+    def import_events(self,rows):
+        # Only structured event codes from 0.2.0. Never persist free-form error messages.
+        if not isinstance(rows,list) or len(rows)>100:
+            raise ValueError()
+        limit=self.settings()["events"]
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            imported=0
+            for row in reversed(rows):
+                stamp,action,ok=row
+                if action not in ("diag","verify","compare") or type(ok)!=bool:
+                    raise ValueError()
+                dt=datetime.strptime(stamp,"%Y-%m-%dT%H:%M:%S.%fZ")
+                ident=uuid.uuid5(uuid.NAMESPACE_URL,f"ha-deploy/0.2.0/{stamp}/{action}/{ok}").hex
+                imported+=db.execute(
+                    "INSERT INTO journal(ts,action,ok,id,result,error) SELECT ?,?,?,?,?,? "
+                    "WHERE NOT EXISTS (SELECT 1 FROM journal WHERE id=?)",
+                    (dt.strftime("%Y-%m-%d %H:%M:%S"),action,ok,ident,"Импорт 0.2.0",
+                     "" if ok else "Ошибка проверки 0.2.0",ident)).rowcount
+            db.execute("DELETE FROM journal WHERE rowid NOT IN "
+                       "(SELECT rowid FROM journal ORDER BY ts DESC,rowid DESC LIMIT ?)",(limit,))
+        return {"imported":imported}
 
     def records(self,p):
         with closing(sqlite3.connect(self.db)) as db:
@@ -103,7 +126,7 @@ class Store:
                 if p.get(key,"")!="":
                     query+=" AND "+expr+"=?"
                     args.append(p[key])
-            return [dict(r) for r in db.execute(query+" ORDER BY rowid DESC",args)]
+            return [dict(r) for r in db.execute(query+" ORDER BY ts DESC,rowid DESC",args)]
 
     def journal(self, action=None, ok=True, clear=False, detail="", ms=0):
         if action is not None:
@@ -116,7 +139,7 @@ class Store:
         with closing(sqlite3.connect(self.db)) as db, db:
             if clear:
                 db.execute("DELETE FROM journal")
-            return db.execute("SELECT ts,action,ok FROM journal ORDER BY rowid DESC LIMIT 100").fetchall()
+            return db.execute("SELECT ts,action,ok FROM journal ORDER BY ts DESC,rowid DESC LIMIT 100").fetchall()
 
     def connect(self, token):
         if not isinstance(token, dict) or not all(

@@ -8,7 +8,7 @@ test('release metadata and minimal add-on options',()=>{
   assert.match(yaml,/^slug: ha_deploy$/m)
   assert.match(yaml,/^version: '0\.3\.0'$/m)
   assert.deepEqual([...yaml.matchAll(/^(\w+):/gm)].map(m=>m[1]).sort(),
-    ['name','version','slug','description','arch','startup','boot','ingress','ingress_port','panel_icon'].sort())
+    ['name','version','slug','description','arch','startup','boot','ingress','ingress_port','panel_icon','panel_admin','url'].sort())
   const docker=read('Dockerfile')
   assert.match(read('server.py'),/os\.setgid\(65534\)\s+os\.setuid\(65534\)/)
   assert.match(read('server.py'),/172\.30\.32\.2/)

@@ -8,3 +8,16 @@ __pycache__/
 *.key
 credentials*.json
 token*.json
+*.bundle
+*.sqlite3*
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.p12
+*.pfx
+*.token
+client_secret*.json
+/data/
+.venv/
+.pytest_cache/
