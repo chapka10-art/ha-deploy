@@ -1,1 +1,46 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>HA Deploy</title><style>body{background:#17191d;color:#eee;font:16px system-ui;max-width:900px;margin:auto;padding:20px}section{background:#252930;padding:16px;margin:12px 0}button,input{margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{padding:10px}</style><h1>HA Deploy 0.2.0</h1><p>Автономная проверка файлов визуализации. Без доступа к оборудованию и конфигурации HA.</p><section><h2>Сравнение файлов</h2><label>Исходный файл <input id="old" type="file"></label><br><label>Новый файл <input id="new" type="file"></label><br><button id="compare">Проверить и сравнить</button><pre id="result"></pre></section><section><h2>Проверка пакета визуализации</h2><p>Выберите файлы и, при наличии, JSON-манифест вида {"filename.yaml":"sha256..."}. Файлы не исполняются и не устанавливаются.</p><input id="pkg" type="file" multiple><label>Манифест <input id="manifest" type="file" accept=".json"></label><button id="verify">Проверить пакет</button><pre id="pkgout"></pre></section><section><h2>Диагностика</h2><button id="diag">Проверить интерфейс</button><pre id="diagnostic"></pre></section><section><h2>Журнал</h2><pre id="log"></pre><button id="save">Скачать отчёт</button></section><script>const e=x=>document.getElementById(x);let log=[];try{log=JSON.parse(localStorage.getItem('haDeployPreviewLog')||'[]');if(!Array.isArray(log))log=[]}catch{}function record(s){log.unshift(new Date().toISOString()+' '+s);log=log.slice(0,100);try{localStorage.setItem('haDeployPreviewLog',JSON.stringify(log))}catch{}e('log').textContent=log.join('\n')}e('log').textContent=log.join('\n');async function read(id){const f=e(id).files[0];if(!f)throw Error('Выберите оба файла');if(f.size>1048576||!/\.(yaml|yml|json|css|js|txt)$/i.test(f.name))throw Error('Допустимы текстовые файлы до 1 МБ');return await f.text()}e('compare').onclick=async()=>{e('compare').disabled=true;try{const a=await read('old'),b=await read('new');const x=a.split('\n'),y=b.split('\n');let out=[],count=0;for(let i=0;i<Math.max(x.length,y.length);i++){if(x[i]!==y[i]){count++;if(out.length<100)out.push('Строка '+(i+1)+'\n- '+(x[i]??'')+'\n+ '+(y[i]??''))}}e('result').textContent='Различающихся позиций: '+count+'\n'+out.join('\n');record('Сравнение завершено: '+count+' позиций')}catch(err){e('result').textContent=err.message;record('Ошибка проверки: '+err.message)}finally{e('compare').disabled=false}};e('diag').onclick=()=>{e('diagnostic').textContent='Интерфейс работает; облако и HA API не подключены';record('Локальная диагностика завершена')};e('save').onclick=()=>{const u=URL.createObjectURL(new Blob([log.join('\n')],{type:'text/plain'}));const a=document.createElement('a');a.href=u;a.download='ha-deploy-report.txt';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};</script><script>document.getElementById('verify').onclick=async function(){this.disabled=true;const out=document.getElementById('pkgout');try{const files=Array.from(document.getElementById('pkg').files);if(!files.length||files.length>100)throw Error('Выберите от 1 до 100 файлов');const mf=document.getElementById('manifest').files[0];if(mf&&mf.size>65536)throw Error('Манифест слишком большой');const expected=mf?JSON.parse(await mf.text()):null;if(expected&&(typeof expected!=='object'||Array.isArray(expected)))throw Error('Неверный манифест');let lines=[],seen=new Set(),total=0;for(const f of files){total+=f.size;if(total>20971520||seen.has(f.name)||!/^[a-zA-Z0-9_.-]+$/.test(f.name)||!/\.(yaml|yml|json|css|js|png|jpg|jpeg|webp|svg)$/i.test(f.name))throw Error('Недопустимый размер, имя или тип файла: '+f.name);seen.add(f.name);if(!crypto.subtle)throw Error('Для SHA-256 необходим защищённый контекст HTTPS');const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');lines.push(f.name+' — '+f.size+' байт — '+hash+(expected?' — '+(Object.hasOwn(expected,f.name)&&expected[f.name]===hash?'совпадает':'НЕ СОВПАДАЕТ'):' — эталон отсутствует'));}if(expected)for(const name of Object.keys(expected))if(!seen.has(name))lines.push('Отсутствует: '+name);out.textContent=lines.join('\n');record('Проверено файлов: '+files.length)}catch(err){out.textContent=err.message;record('Ошибка пакета: '+err.message)}finally{this.disabled=false}};</script></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://www.googleapis.com; base-uri 'none'; form-action 'none'">
+<title>HA Deploy 0.3.0</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px;background:#101820;color:#eef6fa;font:16px/1.5 system-ui}
+section{margin:18px 0;padding:20px;border:1px solid #365064;border-radius:16px;background:#192934}
+h1,h2,p{margin:0 0 12px}h2{font-size:20px}small,p,label{color:#bfd2df}small{font-size:15px}
+button,input,select{font:inherit;max-width:100%;margin:5px 4px 5px 0;padding:9px;border-radius:8px;border:1px solid #547485;background:#10202c;color:inherit}
+button{background:#96ebd4;color:#10352e;cursor:pointer;font-weight:600}button:disabled{opacity:.5}
+label{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;color:#b9f4e3}
+</style>
+</head>
+<body>
+<h1>HA Deploy <small>0.3.0</small></h1>
+<p>Проверка в браузере. Конфигурация и оборудование Home Assistant не используются.</p>
+<section><h2>Пакет визуализации</h2>
+<p>1–100 файлов до 20 МиБ суммарно. YAML, JSON, CSS, JS, PNG, JPEG, WebP или SVG. Имена латиницей без пробелов.</p>
+<label>Файлы <input id="pkg" type="file" multiple></label>
+<label>Эталон SHA-256 (необязательно) <input id="manifest" type="file" accept=".json"></label>
+<button id="verify">Проверить пакет</button><button id="hashes">Скачать манифест</button>
+<pre id="pkgout" role="status"></pre></section>
+<section><h2>Сравнение файлов</h2>
+<label>Исходный <input id="old" type="file"></label><label>Новый <input id="new" type="file"></label>
+<button id="compare">Сравнить</button><pre id="result" role="status"></pre></section>
+<section><h2>Резервные копии</h2>
+<p>Копия содержит выбранные файлы пакета без шифрования. Восстановление заменяет выбор файлов в этой вкладке.</p>
+<button id="backup">Скачать копию пакета</button>
+<label>Локальная копия <input id="copy" type="file" accept=".json"></label>
+<button id="restore">Восстановить в браузере</button>
+<pre id="copies" role="status"></pre><div id="downloads"></div></section>
+<section><h2>Google Drive</h2>
+<p>Используйте временный OAuth-токен с правом drive.file. Сохраняются только новые копии. Не отправляйте пароли и конфигурацию HA.</p>
+<label>Токен <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+<button id="list">Показать копии</button><button id="disconnect">Забыть токен</button>
+<label>Последние копии <select id="remote"></select></label>
+<button id="read">Восстановить из Drive</button><button id="upload">Записать новую копию</button>
+<pre id="cloud" role="status"></pre></section>
+<section><h2>Диагностика и журнал</h2>
+<button id="diag">Проверить среду</button><button id="save">Скачать отчёт</button><button id="clear">Очистить журнал</button>
+<pre id="diagnostic" role="status"></pre><pre id="log"></pre></section>
+<script type="module" src="./app.js"></script>
+</body></html>
