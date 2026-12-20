@@ -71,7 +71,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <label>Состав и изменения <select id="paths"></select></label>
 <button id="detail">Показать различия</button><pre id="changes"></pre><div id="images"></div>
 <button id="retrieve">Скачать проверенный ZIP</button><button id="publish">Сохранить ZIP в archive</button>
-<button id="zipBackup">Записать ZIP в backups</button><button id="zipSend">Отправить ZIP в packages</button>
+<button id="zipBackup">Записать ZIP в backups</button>
 <button id="diffReport">Скачать сводку</button>
 <pre id="delivery" role="status"></pre></div></section>
 <section><h2>Ручная проверка отдельных файлов</h2>
@@ -89,6 +89,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <section><h2>Google Drive</h2>
 <p id="connection">Проверка подключения…</p>
 <details><summary>Подключение HA-Deploy</summary>
+<p>Для rclone выберите drive.readonly,drive.file. Это разрешает чтение всех доступных аккаунту файлов. Используйте отдельную учётную запись. Старые широкие разрешения нужно отозвать в Google.</p>
 <p>Используйте отдельную авторизацию rclone для HA Deploy. JSON хранится в закрытом каталоге дополнения. Не передавайте его в журнал или чат.</p>
 <label>OAuth JSON <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
 <button id="connect">Проверить и сохранить</button><button id="disconnect">Удалить подключение</button>
@@ -100,7 +101,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <label>Файл <select id="remote"></select></label>
 <button id="read">Открыть пакет</button><button id="download">Скачать файл</button>
 <button id="upload">Записать в выбранный каталог</button>
-<p>В reports отправляется последний отчёт, в packages — выбранные файлы в JSON. В backups сохраняется ZIP после локального копирования. В archive можно записать только проверенный ZIP через блок обновлений. Существующие файлы сохраняются.</p>
+<p>В reports отправляется последний отчёт, каталог packages доступен только для чтения. В backups сохраняется ZIP после локального копирования. В archive можно записать только проверенный ZIP через блок обновлений. Существующие файлы сохраняются.</p>
 <pre id="cloud" role="status"></pre></section>
 
 </article>
@@ -144,7 +145,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <label>Отчёты <input id="reports" value="reports"></label>
 <label>Архив <input id="archive" value="archive"></label>
 </div>
-<button id="folders">Сохранить имена</button><button id="init">Создать недостающие папки</button>
+<button id="folders">Сохранить имена</button><button id="init">Создать выходные папки</button>
 
 <pre id="settingStatus"></pre></section>
 <section><h2>Ограничения и хранение</h2>

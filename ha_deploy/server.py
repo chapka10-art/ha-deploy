@@ -67,7 +67,7 @@ class Handler(BaseHTTPRequestHandler):
         action = self.path[9:]
         store = self.server.store
         ops = self.server.ops
-        binary = action in ("review","reference","write","createCopy")
+        binary = action in ("review","reference","createCopy")
         try:
             length = int(self.headers["Content-Length"])
             if not 0 <= length <= (MAX if binary else 65536):
@@ -77,12 +77,14 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(length)
             if len(raw) != length:
                 raise ValueError()
+            if action=="write":
+                return self.reply({"error":"denied"},403)
             params = {"base":self.headers.get("X-Base","auto")} if binary else json.loads(raw)
             if not isinstance(params,dict):
                 raise ValueError()
+            if action=="publish" and params.get("role") not in ("archive","backups"):
+                return self.reply({"error":"denied"},403)
             if action in BACKGROUND:
-                if action=="write":
-                    params["role"]=self.headers.get("X-Folder")
                 return self.reply({"job":ops.jobs.submit(action,params,raw if binary else b"")},202)
             if action=="poll":
                 status,result=ops.jobs.poll(params["job"])

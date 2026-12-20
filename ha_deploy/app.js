@@ -112,7 +112,11 @@ action('restore','copies',()=>loadCopy(el('copy').files[0]))
 
 const role = ()=>el('role').value
 const resetList = ()=>el('remote').replaceChildren()
-el('role').onchange = resetList
+el('role').onchange = ()=>{
+  resetList()
+  el('upload').hidden=!['backups','reports'].includes(role())
+}
+el('role').onchange()
 addEventListener('pagehide',()=>{el('token').value=''})
 action('connect','cloud',async()=>{
   const text = el('token').value
@@ -141,7 +145,7 @@ action('folders','settingStatus',async()=>{
   return ['Настройки сохранены. Файлы не перемещались.']
 })
 action('init','settingStatus',async()=>{
-  if (!confirm('Создать папки в HA-Deploy по сохранённым настройкам?')) return ['Отменено']
+  if (!confirm('Создать backups, reports и archive в HA-Deploy по сохранённым настройкам?')) return ['Отменено']
   await service('init')
   return ['Каталоги подготовлены']
 })
@@ -194,11 +198,8 @@ action('upload','cloud',async()=>{
     if(!confirm('Сохранить ZIP с параметрами раздела «Резервные копии» и отправить в Drive?')) return ['Отменено']
     return create(...selection(),true)
   }
-  const blob=await backup(...selection())
-  if (!confirm('Отправить пакет без шифрования в '+el('role').selectedOptions[0].text+'?'))
-    return ['Отправка отменена']
-  const result=await service('write',{role:folder,blob})
-  return ['Записан новый файл',result.name]
+  throw Error('Каталог доступен только для чтения')
+
 })
 
 dashboard(action,save)

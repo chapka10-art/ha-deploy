@@ -1,8 +1,8 @@
 export async function service(action, params={}, send=fetch) {
-  const write = ['write','createCopy','review','reference'].includes(action)
+  const write = ['createCopy','review','reference'].includes(action)
   const headers = {'X-HA-Deploy':'1','Content-Type':write?'application/octet-stream':'application/json'}
   if (params.base && write) headers['X-Base']=params.base
-  if (action==='write') headers['X-Folder']=params.role
+  if (action==='write' || (action==='publish' && !['archive','backups'].includes(params.role))) throw Error('Запись запрещена')
   let response
   try {
     response = await send('./service/'+action,{

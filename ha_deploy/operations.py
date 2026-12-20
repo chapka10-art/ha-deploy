@@ -9,7 +9,7 @@ from packages import Invalid, build, compare, legacy, require, verify
 from reviews import COMMANDS, Reviews
 from storage import DriveError
 
-BACKGROUND=(COMMANDS-{"history"}) | {"connect","disconnect","init","list","read","write",
+BACKGROUND=(COMMANDS-{"history"}) | {"connect","disconnect","init","list","read",
     "diagnose","sendReport","createCopy","verifyCopy","compareCopies","restoreCopy",
     "downloadCopy","uploadCopy","scan","foldersSave","limitsSave"}
 
@@ -173,7 +173,7 @@ class Operations:
             return {"folders":folders}
         elif action=="limitsSave":
             return {"limits":s.settings(p["limits"])}
-        elif action in ("list","read","write","init"):
+        elif action in ("list","read","init"):
             return s.execute(action,p.get("role"),p.get("name"),raw)
         else:
             raise ValueError()

@@ -110,7 +110,7 @@ class Reviews:
         if action=="retrieve":
             return data
         if action=="publish":
-            require(p["role"] in ("archive","backups","packages"),"folder")
+            require(p["role"] in ("archive","backups"),"folder")
             return self.store.execute("zip",p["role"],data=data)
         old = {}
         if p.get("base"):

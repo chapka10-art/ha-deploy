@@ -72,3 +72,9 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(state["log"][0][1],"diag")
         self.assertEqual(self.request("/service/folders",{"folders":{}})[0],400)
         self.assertEqual(self.request("/service/clear",{})[1],b'{"log": []}')
+
+    def test_raw_upload_and_packages_publish_forbidden(self):
+        for role in ("packages","archive","reports","backups"):
+            self.assertEqual(self.request("/service/write",{},{"X-HA-Deploy":"1","X-Folder":role})[0],403)
+        self.assertEqual(self.request("/service/publish",{"role":"packages"})[0],403)
+        self.assertEqual(self.server.ops.jobs.snapshot(),[])

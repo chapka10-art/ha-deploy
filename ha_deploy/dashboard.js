@@ -183,7 +183,7 @@ export function dashboard(action,save) {
     save('dashboard-'+current.manifest.version+'.zip',blob)
     return ['ZIP подготовлен к ручной установке']
   })
-  for (const [id,role] of Object.entries({publish:'archive',zipBackup:'backups',zipSend:'packages'})) {
+  for (const [id,role] of Object.entries({publish:'archive',zipBackup:'backups'})) {
     action(id,'delivery',async()=>{
       if (!confirm('Отправить проверенный ZIP без шифрования в '+role+'?')) return ['Отменено']
       return ['Сохранён новый ZIP',(await service('publish',{...pair(),role})).name]

@@ -14,6 +14,8 @@ from pathlib import Path
 
 ROOT = "1yKuR5JZwwc2zT0An0MV_Gis_wRwM6Spt"
 ROLES = ("packages", "backups", "reports", "archive")
+SCOPE = "drive.readonly,drive.file"
+OUTPUTS = ("backups","reports","archive")
 MAX = 29 * 1024 * 1024
 EVENTS = ("compare", "verify", "hashes", "backup", "restore", "diag")
 class DriveError(Exception):
@@ -49,6 +51,16 @@ class Store:
             db.execute("CREATE TABLE IF NOT EXISTS copies(id TEXT PRIMARY KEY,ts TEXT)")
             db.executemany("INSERT OR IGNORE INTO folders VALUES (?,?)", [(r,r) for r in ROLES])
 
+            db.execute("CREATE TABLE IF NOT EXISTS inputs(name TEXT PRIMARY KEY)")
+            current=db.execute("SELECT name FROM folders WHERE role='packages'").fetchone()[0]
+            db.executemany("INSERT OR IGNORE INTO inputs VALUES(?)",[("packages",),(current.casefold(),)])
+
+    def output_allowed(self,role,folder):
+        with closing(sqlite3.connect(self.db)) as db:
+            return (role in OUTPUTS and valid_name(folder)
+                    and (folder.casefold() not in ROLES or folder.casefold()==role)
+                    and not db.execute("SELECT 1 FROM inputs WHERE name=?",(folder.casefold(),)).fetchone())
+
     def folders(self, names=None):
         with closing(sqlite3.connect(self.db)) as db, db:
             if names is not None:
@@ -56,6 +68,10 @@ class Store:
                         or not all(valid_name(n) for n in names.values())
                         or len({n.casefold() for n in names.values()}) != len(ROLES)):
                     raise ValueError("folders")
+                if names["packages"].casefold() in OUTPUTS or not all(
+                        self.output_allowed(r,names[r]) for r in OUTPUTS):
+                    raise ValueError("folders")
+                db.execute("INSERT OR IGNORE INTO inputs VALUES(?)",(names["packages"].casefold(),))
                 db.executemany("UPDATE folders SET name=? WHERE role=?", [(names[r],r) for r in ROLES])
             return dict(db.execute("SELECT role,name FROM folders"))
 
@@ -150,7 +166,7 @@ class Store:
         clean = {k:token[k] for k in ("access_token", "refresh_token", "expiry")}
         clean["token_type"] = "Bearer"
         tmp = self.path / "pending.conf"
-        tmp.write_text("[deploy]\ntype = drive\nroot_folder_id = "+ROOT+
+        tmp.write_text("[deploy]\ntype = drive\nscope = "+SCOPE+"\nroot_folder_id = "+ROOT+
                        "\ntoken = "+json.dumps(clean)+"\n", encoding="utf-8")
         try:
             self.run("lsjson", "deploy:", "--dirs-only", "--max-depth", "1", config=tmp)
@@ -180,7 +196,7 @@ class Store:
         profile = config or self.config
         if not profile.exists():
             raise DriveError("disconnected")
-        cmd = ["rclone", "--config", str(profile), "--drive-skip-shortcuts",
+        cmd = ["rclone", "--config", str(profile), "--drive-skip-shortcuts", "--drive-scope", SCOPE,
                "--retries", "1", "--low-level-retries", "2", *args]
         try:
             proc = subprocess.run(cmd, input=data, timeout=self.remaining(), check=True,
@@ -212,16 +228,19 @@ class Store:
     def execute(self, action, role, name="", data=b"", catalog=False):
         folders = self.folders()
         if action == "init":
-            for folder in folders.values():
-                self.run("mkdir", "deploy:"+folder)
+            if not all(self.output_allowed(r,folders[r]) for r in OUTPUTS):
+                raise ValueError("folders")
+            for r in OUTPUTS:
+                self.run("mkdir","deploy:"+folders[r])
             return {}
         base = "deploy:"+folders[role]
         if action in ("write","zip"):
-            if role == "archive" and action != "zip":
-                raise ValueError("archive")
+            if ((action,role) not in (("write","reports"),("zip","archive"),("zip","backups"))
+                    or not self.output_allowed(role,folders[role])):
+                raise ValueError("destination")
             if not 0 < len(data) <= MAX:
                 raise ValueError("size")
-            suffix = ".zip" if action=="zip" else ".txt" if role == "reports" else ".json"
+            suffix = ".zip" if action=="zip" else ".txt"
             filename = datetime.now(timezone.utc).strftime("ha-deploy-%Y%m%d-%H%M%S-")+uuid.uuid4().hex+suffix
             self.run("rcat", base+"/"+filename, "--size", str(len(data)), data=data)
             return {"name":filename}
