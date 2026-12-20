@@ -1,7 +1,7 @@
-name: HA Deploy Preview
-version: '0.0.8'
+name: HA Deploy
+version: '0.1.0'
 slug: ha_deploy
-description: Isolated dashboard preview
+description: Isolated dashboard file comparison
 arch:
   - aarch64
   - amd64
