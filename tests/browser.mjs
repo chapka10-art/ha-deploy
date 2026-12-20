@@ -3,6 +3,7 @@ import {readFile,mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
+import {createInterface} from 'node:readline'
 import {once} from 'node:events'
 import assert from 'node:assert/strict'
 
@@ -36,11 +37,28 @@ async function smoke(){
   await click('save')
   const report=await blob.text()
   check(report.includes('SHA-256: true') && !report.includes('private-sample'),'report')
+  check(report.includes('SQLite: доступна') && report.includes(' · restore · OK'),'SQLite events')
+  el('packages').value='Входящие'
+  await click('folders')
+  check(el('cloud').textContent.includes('Настройки сохранены'),'folders')
   await click('clear')
   check(!el('log').textContent,'clear')
   document.title='PASS'
 }
+const dir=await mkdtemp(join(tmpdir(),'ha-browser-'))
+const backend=spawn(process.argv[3] || 'python',['-B','-c',
+  'import sys;from server import Store,Server;s=Server(("127.0.0.1",0),Store(sys.argv[1]),local=True);print(s.server_port,flush=True);s.serve_forever()',dir],
+  {cwd:new URL('../ha_deploy/',import.meta.url),windowsHide:true,timeout:45000})
+const [port]=await once(createInterface({input:backend.stdout}),'line')
 const server=createServer(async(req,res)=>{
+  if(req.url.startsWith('/service/')){
+    const chunks=[]
+    for await(const chunk of req) chunks.push(chunk)
+    const result=await fetch('http://127.0.0.1:'+port+req.url,{method:'POST',
+      headers:{'X-HA-Deploy':req.headers['x-ha-deploy']||''},body:Buffer.concat(chunks)})
+    res.writeHead(result.status).end(await result.text())
+    return
+  }
   const path=req.url.slice(1)||'index.html'
   if(!['index.html','app.js','drive.js','core.js','smoke.js'].includes(path)){
     res.writeHead(404).end()
@@ -54,7 +72,6 @@ const server=createServer(async(req,res)=>{
 })
 server.listen(0,'127.0.0.1')
 await once(server,'listening')
-const dir=await mkdtemp(join(tmpdir(),'ha-browser-'))
 try {
   const child=spawn(process.argv[2],['--headless','--disable-background-networking','--no-first-run',
     '--disable-gpu','--user-data-dir='+dir,'--dump-dom','--virtual-time-budget=8000',
@@ -66,6 +83,8 @@ try {
   assert.equal(html.match(/<title>(.*?)<\/title>/)?.[1],'PASS')
   console.log('PASS browser comparison, package, backup, restore, diagnosis, report, clear')
 } finally {
+  backend.kill()
+  await once(backend,'close')
   server.close()
   await rm(dir,{recursive:true,force:true,maxRetries:5})
 }

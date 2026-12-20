@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://www.googleapis.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>HA Deploy 0.3.0</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px;background:#101820;color:#eef6fa;font:16px/1.5 system-ui}
@@ -33,11 +33,23 @@ label{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:3
 <button id="restore">Восстановить в браузере</button>
 <pre id="copies" role="status"></pre><div id="downloads"></div></section>
 <section><h2>Google Drive</h2>
-<p>Используйте временный OAuth-токен с правом drive.file. Сохраняются только новые копии. Не отправляйте пароли и конфигурацию HA.</p>
-<label>Токен <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
-<button id="list">Показать копии</button><button id="disconnect">Забыть токен</button>
-<label>Последние копии <select id="remote"></select></label>
-<button id="read">Восстановить из Drive</button><button id="upload">Записать новую копию</button>
+<p id="connection">Проверка подключения…</p>
+<details><summary>Подключение и каталоги HA-Deploy</summary>
+<p>Используйте отдельную авторизацию rclone для HA Deploy. JSON хранится в закрытом каталоге дополнения. Не передавайте его в журнал или чат.</p>
+<label>OAuth JSON <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+<button id="connect">Проверить и сохранить</button><button id="disconnect">Удалить подключение</button>
+<label>Входящие пакеты <input id="packages" value="packages"></label>
+<label>Копии <input id="backups" value="backups"></label>
+<label>Отчёты <input id="reports" value="reports"></label>
+<label>Архив <input id="archive" value="archive"></label>
+<button id="folders">Сохранить имена</button><button id="init">Создать недостающие папки</button>
+</details>
+<label>Каталог <select id="role"><option value="packages">Пакеты</option><option value="backups">Копии</option><option value="reports">Отчёты</option><option value="archive">Архив</option></select></label>
+<button id="list">Получить список</button>
+<label>Файл <select id="remote"></select></label>
+<button id="read">Открыть пакет</button><button id="download">Скачать файл</button>
+<button id="upload">Записать в выбранный каталог</button>
+<p>В reports отправляется отчёт, в другие папки — выбранный пакет в формате JSON. Существующие файлы сохраняются.</p>
 <pre id="cloud" role="status"></pre></section>
 <section><h2>Диагностика и журнал</h2>
 <button id="diag">Проверить среду</button><button id="save">Скачать отчёт</button><button id="clear">Очистить журнал</button>

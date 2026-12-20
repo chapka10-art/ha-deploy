@@ -1,23 +1,28 @@
 import {compare,inspect,backup,restore} from './core.js'
-import {drive} from './drive.js'
+import {service} from './drive.js'
 
 const el = id => document.getElementById(id)
-const key = 'haDeployLog030'
-let log = []
-try {
-  const saved = JSON.parse(localStorage.getItem(key))
-  if (Array.isArray(saved)) log = saved.filter(x=>typeof x==='string').slice(0,100)
-} catch {}
-function render() {
+let log = [], connected = false
+const roles = ['packages','backups','reports','archive']
+const localActions = ['compare','verify','hashes','backup','restore','diag']
+function render(rows) {
+  log = rows.map(([time,event,ok])=>time+' UTC · '+event+' · '+(ok?'OK':'Ошибка'))
   el('log').textContent = log.join('\n')
-  try { localStorage.setItem(key,JSON.stringify(log)) } catch {}
 }
-render()
-function record(message) {
-  log.unshift(new Date().toISOString()+' '+message)
-  log.length = Math.min(100,log.length)
-  render()
+async function refresh(settings=false) {
+  const state = await service('state')
+  connected = state.connected
+  el('connection').textContent = (connected?'Профиль сохранён':'Нет подключения')+' · HA-Deploy / '+state.root
+  if (settings) for (const role of roles) el(role).value=state.folders[role]
+  render(state.log)
 }
+async function record(id,ok) {
+  try {
+    if (localActions.includes(id)) render((await service('event',{event:id,ok})).log)
+    else await refresh()
+  } catch { el('connection').textContent='Сервер недоступен. Журнал не обновлён.' }
+}
+const ready = refresh(true).catch(()=>{el('connection').textContent='Сервер недоступен'})
 function save(name, blob) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -33,12 +38,13 @@ function action(id, target, fn) {
     controls.forEach(x=>x.disabled=true)
     out.textContent = 'Выполняется…'
     try {
+      await ready
       const [summary, detail=''] = await fn()
       out.textContent = summary+'\n'+detail
-      record(summary)
+      await record(id,true)
     } catch (error) {
       out.textContent = error instanceof SyntaxError ? 'Ошибка формата ответа' : error.message
-      record('Ошибка операции «'+button.textContent+'»')
+      await record(id,false)
     } finally { controls.forEach(x=>x.disabled=false) }
   }
 }
@@ -88,37 +94,93 @@ async function loadCopy(blob) {
   return ['Восстановлено файлов: '+files.length]
 }
 action('restore','copies',()=>loadCopy(el('copy').files[0]))
-function api() {
-  if (!isSecureContext) throw Error('Для Drive требуется HTTPS или localhost')
-  return drive(el('token').value.trim())
+
+function report() {
+  return new Blob(['HA Deploy 0.3.0\n',el('diagnostic').textContent,'\n',log.join('\n')])
 }
-function forget() {
-  el('token').value = ''
-  el('remote').replaceChildren()
-  el('cloud').textContent = ''
-}
-addEventListener('pagehide',forget)
-el('disconnect').onclick = forget
-el('token').oninput = ()=>el('remote').replaceChildren()
-action('list','cloud',async()=>{
-  const files = await api().list()
-  el('remote').replaceChildren(...files.map(f=>new Option(f.name,f.id)))
-  return ['Получено копий: '+files.length]
+const role = ()=>el('role').value
+const resetList = ()=>el('remote').replaceChildren()
+el('role').onchange = resetList
+addEventListener('pagehide',()=>{el('token').value=''})
+action('connect','cloud',async()=>{
+  const text = el('token').value
+  el('token').value=''
+  if (!isSecureContext) throw Error('Для подключения требуется HTTPS или localhost')
+  let token
+  try { token=JSON.parse(text) } catch { throw Error('Введите OAuth JSON от rclone') }
+  await service('connect',{token})
+  resetList()
+  return ['Подключение проверено и сохранено']
 })
-action('read','cloud',async()=>loadCopy(await api().read(el('remote').value)))
+action('disconnect','cloud',async()=>{
+  el('token').value=''
+  if (!confirm('Удалить локальный профиль Drive?')) return ['Отменено']
+  await service('disconnect')
+  resetList()
+  return ['Профиль удалён']
+})
+action('folders','cloud',async()=>{
+  const folders = Object.fromEntries(roles.map(r=>[r,el(r).value]))
+  await service('folders',{folders})
+  resetList()
+  return ['Настройки сохранены. Файлы не перемещались.']
+})
+action('init','cloud',async()=>{
+  if (!confirm('Создать папки в HA-Deploy по сохранённым настройкам?')) return ['Отменено']
+  await service('init')
+  return ['Каталоги подготовлены']
+})
+action('list','cloud',async()=>{
+  resetList()
+  const {files} = await service('list',{role:role()})
+  el('remote').replaceChildren(...files.map(f=>new Option(f.name+' · '+f.size+' Б',f.name)))
+  return ['Получено файлов: '+files.length]
+})
+async function remote() {
+  const name=el('remote').value
+  if (!name) throw Error('Выберите файл из списка')
+  return new File([await service('read',{role:role(),name})],name)
+}
+action('download','cloud',async()=>{
+  const file=await remote()
+  save(file.name,file)
+  return ['Файл скачан']
+})
+action('read','cloud',async()=>{
+  if (role()==='reports') throw Error('Для отчёта используйте скачивание')
+  const file=await remote()
+  if (/\.json$/i.test(file.name)) {
+    let obj
+    try { obj=JSON.parse(await file.text()) } catch { throw Error('Некорректный JSON') }
+    if (obj?.format || obj?.entries || role()!=='packages') return loadCopy(file)
+  }
+  if (role()!=='packages') throw Error('Ожидается JSON-копия')
+  const result=await inspect([file])
+  const data=new DataTransfer()
+  data.items.add(file)
+  clearSelectionInfo()
+  el('pkg').files=data.files
+  el('manifest').value=''
+  el('pkgout').textContent=result.detail
+  return ['Файл открыт в пакете без эталона']
+})
 action('upload','cloud',async()=>{
-  const client = api()
-  const blob = await backup(...selection())
-  if (!confirm('Отправить файлы пакета в Google Drive без шифрования?')) return ['Отправка отменена']
-  await client.create(filename(),blob)
-  return ['Новая копия записана в Drive. Обновите список.']
+  const folder=role()
+  const blob=folder==='reports'?report():await backup(...selection())
+  if (!confirm('Отправить '+(folder==='reports'?'отчёт':'пакет')+' без шифрования в '+el('role').selectedOptions[0].text+'?'))
+    return ['Отправка отменена']
+  const result=await service('write',{role:folder,blob})
+  return ['Записан новый файл',result.name]
 })
 action('diag','diagnostic',async()=>{
-  const checks = ['Защищённый контекст: '+isSecureContext,'SHA-256: '+!!crypto?.subtle,
-    'Восстановление: '+(typeof DataTransfer==='function'),'Drive: '+(el('token').value?'токен введён, доступ не проверен':'токен не введён')]
-  try { checks.push('Журнал сохранён: '+(localStorage.getItem(key)===JSON.stringify(log))) }
-  catch { checks.push('Журнал только в памяти') }
-  return ['Диагностика HA Deploy 0.3.0',checks.join('\n')]
+  let database='доступна'
+  try { await refresh() } catch { database='нет связи с сервером' }
+  return ['Диагностика HA Deploy 0.3.0',['Защищённый контекст: '+isSecureContext,
+    'SHA-256: '+!!crypto?.subtle,'Восстановление: '+(typeof DataTransfer==='function'),
+    'SQLite: '+database,'Профиль Drive: '+(connected?'сохранён':'отсутствует')].join('\n')]
 })
-el('clear').onclick = ()=>{ log=[]; render() }
-el('save').onclick = ()=>save('ha-deploy-report.txt',new Blob(['HA Deploy 0.3.0\n',el('diagnostic').textContent,'\n',log.join('\n')]))
+action('clear','diagnostic',async()=>{
+  render((await service('clear')).log)
+  return ['Журнал очищен']
+})
+el('save').onclick = ()=>save('ha-deploy-report.txt',report())

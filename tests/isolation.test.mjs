@@ -14,7 +14,7 @@ test('release metadata and minimal add-on options',()=>{
   assert.match(read('server.py'),/172\.30\.32\.2/)
   assert.match(docker,/apk add --no-cache ca-certificates rclone/)
   assert.match(docker,/^COPY index.html app.js core.js drive.js server.py storage.py \/app\/$/m)
-  assert.match(read('index.html'),/connect-src https:\/\/www.googleapis.com;/)
+  assert.match(read('index.html'),/connect-src 'self';/)
   for(const name of ['app.js','core.js','drive.js'])
     assert.doesNotMatch(read(name),/\/config\/|\/dev\/|supervisor|\/api\/|innerHTML|eval\(/i)
 })
