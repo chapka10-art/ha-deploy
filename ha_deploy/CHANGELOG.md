@@ -1,3 +1,3 @@
-# 0.0.8
+# 0.1.0
 
-Isolated Ingress UI preview. No device control, cloud integration, host mounts or Supervisor API access. Build and runtime on HA not yet verified.
+Local text-file comparison, bounded browser journal, diagnostic report export. No cloud integration, no HA configuration writes. Runtime testing pending.
