@@ -122,4 +122,3 @@ action('diag','diagnostic',async()=>{
 })
 el('clear').onclick = ()=>{ log=[]; render() }
 el('save').onclick = ()=>save('ha-deploy-report.txt',new Blob(['HA Deploy 0.3.0\n',el('diagnostic').textContent,'\n',log.join('\n')]))
-
