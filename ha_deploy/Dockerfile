@@ -1,6 +1,6 @@
 FROM python:3.12-alpine
+RUN apk add --no-cache ca-certificates rclone
 WORKDIR /app
-COPY index.html app.js core.js drive.js /app/
-USER 65534:65534
+COPY index.html app.js core.js drive.js server.py storage.py /app/
 EXPOSE 8099
-CMD ["python", "-m", "http.server", "8099", "--bind", "0.0.0.0", "--directory", "/app"]
+CMD ["python", "-B", "server.py"]

@@ -10,8 +10,10 @@ test('release metadata and minimal add-on options',()=>{
   assert.deepEqual([...yaml.matchAll(/^(\w+):/gm)].map(m=>m[1]).sort(),
     ['name','version','slug','description','arch','startup','boot','ingress','ingress_port','panel_icon'].sort())
   const docker=read('Dockerfile')
-  assert.match(docker,/^USER 65534:65534$/m)
-  assert.match(docker,/^COPY index.html app.js core.js drive.js \/app\/$/m)
+  assert.match(read('server.py'),/os\.setgid\(65534\)\s+os\.setuid\(65534\)/)
+  assert.match(read('server.py'),/172\.30\.32\.2/)
+  assert.match(docker,/apk add --no-cache ca-certificates rclone/)
+  assert.match(docker,/^COPY index.html app.js core.js drive.js server.py storage.py \/app\/$/m)
   assert.match(read('index.html'),/connect-src https:\/\/www.googleapis.com;/)
   for(const name of ['app.js','core.js','drive.js'])
     assert.doesNotMatch(read(name),/\/config\/|\/dev\/|supervisor|\/api\/|innerHTML|eval\(/i)
