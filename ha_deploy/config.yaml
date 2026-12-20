@@ -1,0 +1,13 @@
+name: HA Deploy Preview
+version: '0.0.8'
+slug: ha_deploy
+description: Isolated dashboard preview
+arch:
+  - aarch64
+  - amd64
+  - armv7
+startup: application
+boot: manual
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:package-variant
