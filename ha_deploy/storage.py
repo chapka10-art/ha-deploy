@@ -6,6 +6,8 @@ import sqlite3
 import subprocess
 import tempfile
 import uuid
+import time
+import threading
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,11 +31,20 @@ class Store:
     def __init__(self, path):
         self.path = Path(path)
         self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.execution = threading.local()
         self.config = self.path / "drive.conf"
         self.db = self.path / "deploy.sqlite"
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS folders(role TEXT PRIMARY KEY, name TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS journal(ts TEXT, action TEXT, ok INTEGER)")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(journal)")}
+            for col in ("id","project","revision","milliseconds","result","error"):
+                if col not in columns:
+                    db.execute("ALTER TABLE journal ADD COLUMN "+col+(" INTEGER DEFAULT 0" if col=="milliseconds" else " TEXT DEFAULT ''"))
+            db.execute("UPDATE journal SET id=lower(hex(randomblob(16))) WHERE id=''")
+            db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER)")
+            db.execute("CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,ts TEXT,action TEXT,body TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS copies(id TEXT PRIMARY KEY,ts TEXT)")
             db.executemany("INSERT OR IGNORE INTO folders VALUES (?,?)", [(r,r) for r in ROLES])
 
     def folders(self, names=None):
@@ -46,21 +57,56 @@ class Store:
                 db.executemany("UPDATE folders SET name=? WHERE role=?", [(names[r],r) for r in ROLES])
             return dict(db.execute("SELECT role,name FROM folders"))
 
-    def journal(self, action=None, ok=True, clear=False, detail=""):
+    def settings(self, values=None):
+        maxima = dict(storage=256,files=100,volume=20,events=10000,reports=500)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            if values is not None:
+                if not isinstance(values,dict) or set(maxima)!=set(values) or any(
+                        type(v)!=int or not 1<=v<=maxima[k] for k,v in values.items()):
+                    raise ValueError("settings")
+                db.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)",values.items())
+            return {**maxima,"events":1000,"reports":100,**dict(db.execute("SELECT key,value FROM settings"))}
+
+    def log(self, action, ok, *, ident="", project="", revision="", ms=0, result="", error="", report=""):
+        ident = ident or uuid.uuid4().hex
+        limits = self.settings()
+        if re.search(r"(?i)secret|token|password|bearer|private.key|[a-z0-9_-]{30,}",project):
+            project = "Скрыто"
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO journal(ts,action,ok,id,project,revision,milliseconds,result,error) "
+                       "VALUES(datetime('now'),?,?,?,?,?,?,?,?)",
+                       (action,ok,ident,project,revision,ms,result,error))
+            for table,count in (("journal",limits["events"]),("reports",limits["reports"])):
+                if table=="reports":
+                    if not report:
+                        continue
+                    db.execute("INSERT INTO reports VALUES(?,datetime('now'),?,?)",(ident,action,report))
+                db.execute(f"DELETE FROM {table} WHERE rowid NOT IN "
+                           f"(SELECT rowid FROM {table} ORDER BY rowid DESC LIMIT ?)",(count,))
+
+    def records(self,p):
+        with closing(sqlite3.connect(self.db)) as db:
+            db.row_factory=sqlite3.Row
+            query="SELECT * FROM journal WHERE 1"
+            args=[]
+            for key,expr in (("date","substr(ts,1,10)"),("type","action"),("status","ok")):
+                if p.get(key,"")!="":
+                    query+=" AND "+expr+"=?"
+                    args.append(p[key])
+            return [dict(r) for r in db.execute(query+" ORDER BY rowid DESC",args)]
+
+    def journal(self, action=None, ok=True, clear=False, detail="", ms=0):
+        if action is not None:
+            if action not in EVENTS + ACTIONS or type(ok) is not bool or type(ms)!=int:
+                raise ValueError("event")
+            if detail and not re.fullmatch(r"[a-z0-9_=, -]{1,120}",detail):
+                raise ValueError("detail")
+            self.log(action,ok,ms=max(0,min(ms,3600000)),result=detail or ("Выполнено" if ok else "Отклонено"),
+                     error="" if ok else "Ошибка проверки в браузере")
         with closing(sqlite3.connect(self.db)) as db, db:
             if clear:
                 db.execute("DELETE FROM journal")
-            if action is not None:
-                if action not in EVENTS + ACTIONS or type(ok) is not bool:
-                    raise ValueError("event")
-                if detail and not re.fullmatch(r"[a-z0-9_=, -]{1,120}",detail):
-                    raise ValueError("detail")
-                if detail:
-                    action += " "+detail
-                db.execute("INSERT INTO journal VALUES(datetime('now'),?,?)", (action,ok))
-                db.execute("DELETE FROM journal WHERE rowid NOT IN "
-                           "(SELECT rowid FROM journal ORDER BY rowid DESC LIMIT 1000)")
-            return db.execute("SELECT * FROM journal ORDER BY rowid DESC LIMIT 100").fetchall()
+            return db.execute("SELECT ts,action,ok FROM journal ORDER BY rowid DESC LIMIT 100").fetchall()
 
     def connect(self, token):
         if not isinstance(token, dict) or not all(
@@ -79,14 +125,32 @@ class Store:
         finally:
             tmp.unlink(missing_ok=True)
 
+    def remaining(self):
+        remaining = getattr(self.execution,"deadline",float("inf"))-time.monotonic()
+        if remaining<=0:
+            raise TimeoutError()
+        return min(remaining,120)
+
     def run(self, *args, config=None, data=None, output=None):
+        for attempt in range(3):
+            try:
+                return self._run(*args,config=config,data=data,output=output)
+            except DriveError as e:
+                if str(e)!="network" or attempt==2 or args[0] not in ("lsjson","cat"):
+                    raise
+                if output:
+                    output.seek(0)
+                    output.truncate()
+                time.sleep(0.25*(2**attempt))
+
+    def _run(self, *args, config=None, data=None, output=None):
         profile = config or self.config
         if not profile.exists():
             raise DriveError("disconnected")
         cmd = ["rclone", "--config", str(profile), "--drive-skip-shortcuts",
                "--retries", "1", "--low-level-retries", "2", *args]
         try:
-            proc = subprocess.run(cmd, input=data, timeout=120, check=True,
+            proc = subprocess.run(cmd, input=data, timeout=self.remaining(), check=True,
                                   stdout=output or subprocess.PIPE, stderr=subprocess.PIPE,
                                   env={"HOME":str(self.path), "PATH":"/usr/bin:/bin"})
         except subprocess.CalledProcessError as error:

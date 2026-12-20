@@ -1,0 +1,96 @@
+import json
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from contextlib import closing
+from operations import Operations
+from storage import Store, DriveError
+from test_packages import sample
+from packages import digest,verify
+
+
+class OperationsTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store=Store(temp.name)
+        self.ops=Operations(self.store)
+        self.jobs=self.ops.jobs
+        self.addCleanup(self.jobs.close)
+
+    def wait(self,key,status=200):
+        for _ in range(500):
+            code,result=self.jobs.poll(key)
+            if code!=202:
+                self.assertEqual(code,status,str(result)[:100])
+                self.assertTrue(self.ops.reports(key)["body"])
+                return result
+            time.sleep(.01)
+        self.fail("job stalled")
+
+    def test_duplicates_and_failure(self):
+        gate=threading.Event()
+        with patch.object(self.jobs,"dispatch",side_effect=lambda *a:gate.wait(2) and {}):
+            first=self.jobs.submit("health",{},b"")
+            self.assertEqual(first,self.jobs.submit("health",{},b""))
+            self.assertEqual(len(self.jobs.snapshot()),1)
+            gate.set()
+            self.wait(first)
+        new=self.jobs.submit("health",{},b"")
+        self.assertNotEqual(first,new)
+        self.assertEqual(self.wait(new,502)["error"],"disconnected")
+        self.assertEqual(self.jobs.snapshot(),[])
+        self.jobs.timeout=0
+        self.assertEqual(self.wait(self.jobs.submit("health",{},b""),400)["error"],"timeout")
+
+    def test_offline_copy_and_restore(self):
+        raw=json.dumps(dict(project="Test",version="2.0.0",format="ha_deploy/1",
+                            entries=[dict(name="file.js",data="YQ==")],hashes={"file.js":digest(b"a")})).encode()
+        key=self.wait(self.jobs.submit("createCopy",{},raw))["id"]
+        self.wait(self.jobs.submit("uploadCopy",{"id":key},b""),502)
+        self.assertEqual(self.ops.copies()["items"][0]["id"],key)
+        restored=self.wait(self.jobs.submit("restoreCopy",{"id":key},b""))
+        self.assertEqual(verify(restored)[1],{"file.js":b"a"})
+        other=self.wait(self.jobs.submit("createCopy",{},sample()))["id"]
+        diff=self.wait(self.jobs.submit("compareCopies",dict(id=other,base=key),b""))
+        self.assertEqual(diff["counts"]["removed"],1)
+        self.assertEqual(self.store.records({"type":"compareCopies","status":"1"})[0]["project"],"Demo")
+        with closing(sqlite3.connect(self.store.db)) as db,db:
+            db.execute("UPDATE packages SET raw=? WHERE id=?",(b"damaged",key))
+        self.wait(self.jobs.submit("verifyCopy",{"id":key},b""),422)
+
+    def test_reports_redaction_and_persistence(self):
+        self.store.config.write_text("sensitive-example")
+        with patch.object(self.store,"run",side_effect=RuntimeError("sensitive-example")):
+            key=self.jobs.submit("diagnose",{"write":True},b"")
+            body=self.wait(key)["body"]
+        self.assertIn("SQLite",body)
+        self.assertNotIn("sensitive-example",body)
+        second=Operations(Store(self.store.path))
+        self.addCleanup(second.jobs.close)
+        self.assertEqual(second.reports(key)["body"],body)
+        self.assertEqual(len(second.store.records({"status":"0"})),1)
+        self.assertFalse(second.store.records({"date":"2000-01-01"}))
+
+    def test_limits_and_retry(self):
+        self.store.settings({**self.store.settings(),"files":1})
+        self.assertEqual(self.wait(self.jobs.submit("review",{"base":"auto"},sample()),422)["error"],"limits")
+        with patch.object(self.store,"_run",side_effect=[DriveError("network"),b"[]"]) as run:
+            self.assertEqual(self.store.run("lsjson","deploy:"),b"[]")
+            self.assertEqual(run.call_count,2)
+        with patch.object(self.store,"_run",side_effect=DriveError("network")) as run:
+            with self.assertRaises(DriveError):
+                self.store.run("rcat","deploy:reports/x")
+            self.assertEqual(run.call_count,1)
+
+    def test_migration(self):
+        with tempfile.TemporaryDirectory() as d:
+            with closing(sqlite3.connect(d+"/deploy.sqlite")) as db,db:
+                db.execute("CREATE TABLE journal(ts TEXT, action TEXT, ok INTEGER)")
+                db.execute("INSERT INTO journal VALUES('2026-01-01','compare',1)")
+            rec=Store(d).records({})[0]
+            self.assertEqual(rec["action"],"compare")
+            self.assertTrue(rec["id"])

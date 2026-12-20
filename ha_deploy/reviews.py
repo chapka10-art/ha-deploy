@@ -22,11 +22,15 @@ class Reviews:
                 "SELECT id,project,revision,kind FROM packages ORDER BY rowid DESC")]
 
     def save(self,raw,project,revision,kind):
+        limits = self.store.settings()
+        if kind!="legacy":
+            manifest,_ = verify(raw)
+            require(len(manifest["files"])<=limits["files"] and sum(f["size"] for f in manifest["files"])<=limits["volume"]*1024**2,"limits")
         key = digest(raw)
         with closing(sqlite3.connect(self.store.db)) as db, db:
             if not db.execute("SELECT 1 FROM packages WHERE id=?",(key,)).fetchone():
                 used = db.execute("SELECT COALESCE(SUM(length(raw)),0) FROM packages").fetchone()[0]
-                require(used+len(raw)<=256*1024**2,"capacity")
+                require(used+len(raw)<=limits["storage"]*1024**2,"capacity")
                 db.execute("INSERT INTO packages VALUES(?,?,?,?,?)",(key,project,revision,kind,raw))
             elif kind=="package":
                 db.execute("UPDATE packages SET kind=? WHERE id=?",(kind,key))
@@ -97,7 +101,7 @@ class Reviews:
             data = self.store.execute("read","packages",p["name"])
             m,_ = verify(data)
             if action=="probe":
-                return dict(id=digest(data),project=m["project"],version=m["version"])
+                return dict(id=digest(data),project=m["project"],version=m["version"],date=m["date"])
             require(digest(data)==p["id"],"stale")
             return self.process(data,p["base"])
         data,m,files = self.load(p["id"])

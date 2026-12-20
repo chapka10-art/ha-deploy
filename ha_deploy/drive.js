@@ -1,5 +1,5 @@
 export async function service(action, params={}, send=fetch) {
-  const write = ['write','review','reference'].includes(action)
+  const write = ['write','createCopy','review','reference'].includes(action)
   const headers = {'X-HA-Deploy':'1','Content-Type':write?'application/octet-stream':'application/json'}
   if (params.base && write) headers['X-Base']=params.base
   if (action==='write') headers['X-Folder']=params.role
@@ -9,6 +9,18 @@ export async function service(action, params={}, send=fetch) {
       method:'POST', headers, redirect:'error', mode:'same-origin', cache:'no-store',
       body:write?params.blob:JSON.stringify(params)
     })
+    if (response.status===202) {
+      const {job}=await response.json()
+      const deadline=Date.now()+4200000
+      let delay=80
+      while (response.status===202) {
+        if (Date.now()>deadline) throw Error('timeout')
+        await new Promise(resolve=>setTimeout(resolve,delay))
+        delay=Math.min(1000,delay*1.5)
+        response=await send('./service/poll',{method:'POST',headers:{'X-HA-Deploy':'1','Content-Type':'application/json'},
+          redirect:'error',mode:'same-origin',cache:'no-store',body:JSON.stringify({job})})
+      }
+    }
   } catch { throw Error('Нет соединения с сервером HA Deploy') }
   if (!response.ok) {
     const {error} = await response.json().catch(()=>({}))
@@ -23,7 +35,9 @@ export async function service(action, params={}, send=fetch) {
       extra:'В ZIP есть незаявленные файлы', checksum:'SHA-256 не совпадает', ratio:'Превышен коэффициент сжатия',
       version:'Нужна версия X.Y.Z', project:'Эталон относится к другому проекту',
       stale:'Пакет в Drive изменился. Обновите список.', unknown:'Нет проверенной версии',
-      capacity:'Лимит локальных пакетов 256 МиБ исчерпан'
+      capacity:'Лимит хранилища пакетов исчерпан',limits:'Превышены заданные ограничения пакетов',
+      busy:'Очередь заполнена. Повторите позже.',timeout:'Время операции истекло',
+      storage:'Не удалось сохранить результат',invalid:'Проверьте параметры операции'
     }
     if (Object.hasOwn(messages,error)) {
       const problem = Error(messages[error])
@@ -34,5 +48,5 @@ export async function service(action, params={}, send=fetch) {
     if (response.status===400) throw Error('Проверьте подключение, названия папок и выбранный файл')
     throw Error('Ошибка сервера или Google Drive. Проверьте авторизацию и доступ к папке')
   }
-  return ['read','picture','retrieve'].includes(action) ? response.blob() : response.json()
+  return ['read','picture','retrieve','downloadCopy','restoreCopy'].includes(action) ? response.blob() : response.json()
 }

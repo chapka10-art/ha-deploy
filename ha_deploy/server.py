@@ -1,26 +1,30 @@
 import json
+import queue
 import os
 import sys
 import tempfile
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from storage import DriveError, Store, ACTIONS, EVENTS, MAX, ROOT
-
-from reviews import COMMANDS, Reviews
+from storage import Store, EVENTS, MAX, ROOT
+from operations import Operations, BACKGROUND
 from packages import Invalid
 
 ASSETS = {"dashboard.js":"text/javascript", "index.html":"text/html", "app.js":"text/javascript",
           "core.js":"text/javascript", "drive.js":"text/javascript"}
 
 
-class Server(HTTPServer):
+class Server(ThreadingHTTPServer):
     def __init__(self, address, store, local=False):
         self.store = store
-        self.reviews = Reviews(store)
+        self.ops = Operations(store)
         self.peer = "127.0.0.1" if local else "172.30.32.2"
         super().__init__(address, Handler)
+
+    def server_close(self):
+        super().server_close()
+        self.ops.jobs.close()
 
     def verify_request(self, request, address):
         request.settimeout(30)
@@ -61,12 +65,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({},403)
         action = self.path[9:]
         store = self.server.store
-        binary = action in ("review","reference","write")
+        ops = self.server.ops
+        binary = action in ("review","reference","write","createCopy")
         try:
             length = int(self.headers["Content-Length"])
             if not 0 <= length <= (MAX if binary else 65536):
-                if action in ACTIONS:
-                    store.journal(action,False,detail="size")
+                if action in BACKGROUND:
+                    store.log(action,False,error="Превышен размер запроса")
                 return self.reply({},413)
             raw = self.rfile.read(length)
             if len(raw) != length:
@@ -74,45 +79,42 @@ class Handler(BaseHTTPRequestHandler):
             params = {"base":self.headers.get("X-Base","auto")} if binary else json.loads(raw)
             if not isinstance(params,dict):
                 raise ValueError()
-            if action in COMMANDS:
-                result = self.server.reviews.call(action,params,raw)
-            elif action == "state":
-                result = dict(root=ROOT, folders=store.folders(), connected=store.config.exists(),
-                              log=store.journal())
-            elif action == "event":
+            if action in BACKGROUND:
+                if action=="write":
+                    params["role"]=self.headers.get("X-Folder")
+                return self.reply({"job":ops.jobs.submit(action,params,raw if binary else b"")},202)
+            if action=="poll":
+                status,result=ops.jobs.poll(params["job"])
+                return self.reply(result,status,"application/octet-stream" if isinstance(result,bytes) else "application/json")
+            if action=="state":
+                result=dict(root=ROOT,folders=store.folders(),connected=store.config.exists(),
+                            log=store.journal(),limits=store.settings(),jobs=ops.jobs.snapshot())
+            elif action=="jobs":
+                result={"jobs":ops.jobs.snapshot()}
+            elif action=="records":
+                result={"items":store.records(params)}
+            elif action=="reports":
+                result=ops.reports(params.get("id"))
+            elif action=="copies":
+                result=ops.copies()
+            elif action=="history":
+                result={"items":ops.reviews.history()}
+            elif action=="event":
                 if params["event"] not in EVENTS:
                     raise ValueError()
-                result = {"log":store.journal(params["event"],params["ok"])}
-            elif action == "clear":
-                result = {"log":store.journal(clear=True)}
-            elif action == "folders":
-                result = {"folders":store.folders(params["folders"])}
-            elif action == "connect":
-                store.connect(params["token"])
-                result = {}
-            elif action == "disconnect":
-                store.config.unlink(missing_ok=True)
-                result = {}
-            elif action in ("list","read","write","init"):
-                role = self.headers.get("X-Folder") if action=="write" else params.get("role")
-                result = store.execute(action,role,params.get("name"),raw)
+                result={"log":store.journal(params["event"],params["ok"],ms=params.get("ms",0))}
+            elif action=="clear":
+                result={"log":store.journal(clear=True)}
+            elif action=="folders":
+                if not isinstance(params.get("folders"),dict) or set(params["folders"])!=set(store.folders()):
+                    raise ValueError()
+                return self.reply({"job":ops.jobs.submit("foldersSave",params,b"")},202)
             else:
                 return self.reply({},404)
-            if action in ACTIONS:
-                counts = result.get("counts",{}) if isinstance(result,dict) else {}
-                detail = ",".join(f"{k}={v}" for k,v in counts.items())
-                if action=="health":
-                    detail = "rejected="+str(result["rejected"])
-                store.journal(action,detail=detail)
-        except (DriveError,Invalid) as exc:
-            if action in ACTIONS:
-                store.journal(action,False,detail=str(exc))
-            return self.reply({"error":str(exc)},422 if isinstance(exc,Invalid) else 502)
+        except queue.Full:
+            return self.reply({"error":"busy"},429)
         except Exception as exc:
-            if action in ACTIONS:
-                store.journal(action,False)
-            reason = "invalid" if isinstance(exc,(ValueError,TypeError,KeyError)) else "cloud"
-            return self.reply({"error":reason},400 if reason=="invalid" else 502)
+            return self.reply({"error":"invalid"},400 if isinstance(exc,(ValueError,TypeError,KeyError)) else 500)
         self.reply(result,mime="application/octet-stream" if isinstance(result,bytes) else "application/json")
 
 
