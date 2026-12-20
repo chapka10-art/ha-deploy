@@ -1,5 +1,6 @@
 import json
 import queue
+import signal
 import os
 import sys
 import tempfile
@@ -89,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
             if action=="state":
                 result=dict(root=ROOT,folders=store.folders(),connected=store.config.exists(),
                             log=store.journal(),limits=store.settings(),jobs=ops.jobs.snapshot())
+            elif action=="overview":
+                result=dict(last=store.overview("last"),catalog=store.overview("catalog") or [])
             elif action=="jobs":
                 result={"jobs":ops.jobs.snapshot()}
             elif action=="records":
@@ -118,11 +121,19 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(result,mime="application/octet-stream" if isinstance(result,bytes) else "application/json")
 
 
+def serve(server):
+    def terminate(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM,terminate)
+    with server:
+        server.serve_forever()
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["--local"]:
         with tempfile.TemporaryDirectory() as folder:
-            Server(("127.0.0.1",8099),Store(folder),local=True).serve_forever()
+            serve(Server(("127.0.0.1",8099),Store(folder),local=True))
     else:
         directory = Path("/data/ha_deploy")
         directory.mkdir(mode=0o700,exist_ok=True)
@@ -131,4 +142,4 @@ if __name__ == "__main__":
             os.setgroups([])
             os.setgid(65534)
             os.setuid(65534)
-        Server(("0.0.0.0",8099),Store(directory)).serve_forever()
+        serve(Server(("0.0.0.0",8099),Store(directory)))

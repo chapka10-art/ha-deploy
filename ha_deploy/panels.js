@@ -76,7 +76,7 @@ function chosen(id){
   if(!value) throw Error('Выберите запись из списка')
   return value
 }
-async function create(files,manifest){
+export async function create(files,manifest,upload=false){
   if(!files.length) throw Error('Выберите исходные файлы или ZIP')
   let blob
   if(files.length===1 && /\.zip$/i.test(files[0].name)) blob=files[0]
@@ -87,6 +87,12 @@ async function create(files,manifest){
   }
   const r=await service('createCopy',{blob})
   await copies(r.id)
+  if(upload){
+    try {
+      const sent=await service('uploadCopy',{id:r.id})
+      return ['Сохранено локально и в Drive',sent.name]
+    } catch(e){throw Error('Копия сохранена локально. '+e.message)}
+  }
   return ['Сохранено локально · '+r.manifest.project+' '+r.manifest.version+' · файлов: '+r.manifest.files.length]
 }
 async function view(){

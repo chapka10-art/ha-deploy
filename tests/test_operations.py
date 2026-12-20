@@ -86,6 +86,31 @@ class OperationsTests(unittest.TestCase):
                 self.store.run("rcat","deploy:reports/x")
             self.assertEqual(run.call_count,1)
 
+    def test_interrupted_job(self):
+        with closing(sqlite3.connect(self.store.db)) as db,db:
+            db.execute("INSERT INTO pending VALUES('interrupted','uploadCopy',datetime('now'))")
+        second=Operations(Store(self.store.path))
+        self.addCleanup(second.jobs.close)
+        self.assertIn("остановлен",second.reports("interrupted")["body"])
+        self.assertEqual(second.store.records({})[0]["ok"],0)
+
+    def test_full_diagnostics(self):
+        self.store.config.touch()
+        def fake(cmd,path,*args,**kwargs):
+            if path=="deploy:":
+                return json.dumps([{"Name":k} for k in self.store.folders()])
+            if cmd=="rcat":
+                self.assertTrue(path.startswith("deploy:reports/"))
+                self.assertNotIn(b"secret",kwargs["data"])
+                return b""
+            return b"[]"
+        with patch.object(self.store,"run",side_effect=fake):
+            r=self.wait(self.jobs.submit("diagnose",{"write":True},b""))
+            self.assertIn("тестовый отчёт записан",r["body"])
+            self.assertIn("Чтение archive: доступно",r["body"])
+            self.wait(self.jobs.submit("sendReport",{"id":r["id"]},b""))
+            self.assertEqual(self.store.records({})[0]["ok"],1)
+
     def test_migration(self):
         with tempfile.TemporaryDirectory() as d:
             with closing(sqlite3.connect(d+"/deploy.sqlite")) as db,db:

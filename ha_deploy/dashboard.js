@@ -54,6 +54,7 @@ async function show(result) {
   current=result
   const {manifest:m,base,relation,previous,counts,rows,id}=result
   el('history').value=id
+  el('lastChecked').textContent=m.project+' '+m.version
   diagnostic=['ZIP · проверен · '+m.version+' · '+relations[relation],
     'Предыдущая максимальная версия: '+(previous||'—'),
     'Эталон: '+(base?base.slice(0,12):'нет, сравнение с пустым набором'),
@@ -69,9 +70,8 @@ async function choose() {
   if (!item) throw Error('Сначала получите список версий')
   return show(await service('select',{...item,base:el('base').value}))
 }
-async function updates(){
+function populate(zips){
   clearCatalog()
-  const {catalog:zips}=await service('scan')
   const errors=[]
   const reasons={size:'размер ZIP',name:'имя файла',duplicate:'дублирующееся имя',checksum:'SHA-256',manifest:'манифест',structure:'структура ZIP'}
   for(const item of zips) {
@@ -85,6 +85,12 @@ async function updates(){
   el('versions').replaceChildren(...candidates.map(r=>new Option(r.project+' · '+r.version+' · '+r.name,r.name)))
   el('catalog').textContent=['Проверено ZIP: '+zips.length+' · допущено: '+candidates.length,...candidates.map(r=>r.project+' '+r.version+' · '+r.date+' · '+r.name+' · проверен'),...errors].join('\n')
   diagnostic='Проверка Drive · ZIP: '+zips.length+' · отклонено: '+errors.length
+}
+
+async function updates(){
+  clearCatalog()
+  const {catalog}=await service('scan')
+  populate(catalog)
   if (!candidates.length) return ['Нет доступных проверенных пакетов']
   const first=candidates[0]
   if (candidates.some(r=>r.project!==first.project))
@@ -119,7 +125,11 @@ async function picture(path,side) {
 }
 
 export function dashboard(action,save) {
-  const loaded=history().catch(()=>{})
+  const loaded=history().then(async()=>{
+    const {last,catalog}=await service('overview')
+    if(last) el('lastChecked').textContent=last
+    if(catalog.length) populate(catalog)
+  }).catch(()=>{})
   for (const [id,fn] of Object.entries({
     updates,rescan:updates,choose,review:()=>reviewFile(selected('zipFile')),
     reopen:()=>service('reopen',{id:el('history').value,base:el('base').value}).then(show)

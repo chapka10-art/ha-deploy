@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src blob:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>HA Deploy 0.3.0</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px;background:#101820;color:#eef6fa;font:16px/1.5 system-ui}
-section{margin:18px 0;padding:20px;border:1px solid #365064;border-radius:16px;background:#192934}
+section{margin:18px 0;padding:20px;border:1px solid #365064;background:#192934}
 h1,h2,p{margin:0 0 12px}h2{font-size:20px}small,p,label{color:#bfd2df}small{font-size:15px}
-button,input,select{font:inherit;max-width:100%;margin:5px 4px 5px 0;padding:9px;border-radius:8px;border:1px solid #547485;background:#10202c;color:inherit}
+button,input,select{font:inherit;max-width:100%;margin:5px 4px 5px 0;padding:9px;border:1px solid #547485;background:#10202c;color:inherit}
 button{background:#96ebd4;color:#10352e;cursor:pointer;font-weight:600}button:disabled{opacity:.5}
 label{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;color:#b9f4e3}
 .plus,.minus{display:block;padding:2px 6px}.plus{color:#bbf7d0;background:#104338}.minus{color:#fecaca;background:#542637}
@@ -100,7 +100,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <label>Файл <select id="remote"></select></label>
 <button id="read">Открыть пакет</button><button id="download">Скачать файл</button>
 <button id="upload">Записать в выбранный каталог</button>
-<p>В reports отправляется отчёт, в packages и backups — выбранные файлы в JSON. В archive можно записать только проверенный ZIP через блок обновлений. Существующие файлы сохраняются.</p>
+<p>В reports отправляется последний отчёт, в packages — выбранные файлы в JSON. В backups сохраняется ZIP после локального копирования. В archive можно записать только проверенный ZIP через блок обновлений. Существующие файлы сохраняются.</p>
 <pre id="cloud" role="status"></pre></section>
 
 </article>

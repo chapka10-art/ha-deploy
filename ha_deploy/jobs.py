@@ -2,6 +2,8 @@
 import hashlib
 import json
 import queue
+import sqlite3
+from contextlib import closing
 import threading
 import time
 import uuid
@@ -47,6 +49,12 @@ class Jobs:
         self.active={}
         self.finished={}
         self.closing=False
+        with closing(sqlite3.connect(store.db)) as db:
+            interrupted=db.execute("SELECT id,action,ts FROM pending").fetchall()
+        for ident,action,ts in interrupted:
+            message="Сервер остановлен. Проверьте результат перед повтором."
+            store.log(action,False,ident=ident,result="Прервано",error=message,
+                      report=f"HA Deploy {VERSION} · {now()}\n{action} · {ident} · {ts} UTC\n{message}")
         self.worker=threading.Thread(target=self.loop,daemon=True)
         self.worker.start()
 
@@ -76,6 +84,8 @@ class Jobs:
                     sum(j["bytes"] for j in self.active.values())+len(raw)>60*1024**2):
                 raise queue.Full()
             ident=uuid.uuid4().hex
+            with closing(sqlite3.connect(self.store.db)) as db,db:
+                db.execute("INSERT INTO pending VALUES(?,?,datetime('now'))",(ident,action))
             self.active[ident]=dict(key=fingerprint,bytes=len(raw),action=action,progress=0,status="queued")
             self.pending.put((ident,action,p,raw))
             return ident
@@ -134,6 +144,9 @@ class Jobs:
                 result="Файлов: "+str(len(info["files"]))
             elif "catalog" in info:
                 result="Пакетов: "+str(len(info["catalog"]))
+            if action=="scan":
+                rejected=sum("issue" in r for r in info["catalog"])
+                result+=f", отклонено: {rejected}"
             if action=="diagnose":
                 extra=info["checks"]
                 if info["faults"]:
@@ -159,7 +172,5 @@ class Jobs:
             self.clean()
 
     def metadata(self,key):
-        import sqlite3
-        from contextlib import closing
         with closing(sqlite3.connect(self.store.db)) as db:
             return db.execute("SELECT project,revision FROM packages WHERE id=?",(key,)).fetchone() or ("","")

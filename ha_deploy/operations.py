@@ -7,7 +7,7 @@ from pathlib import Path
 from jobs import Jobs, VERSION, ERRORS, reason, now
 from packages import Invalid, build, compare, legacy, require, verify
 from reviews import COMMANDS, Reviews
-from storage import DriveError, ROLES
+from storage import DriveError
 
 BACKGROUND=(COMMANDS-{"history"}) | {"connect","disconnect","init","list","read","write",
     "diagnose","sendReport","createCopy","verifyCopy","compareCopies","restoreCopy",
@@ -121,6 +121,7 @@ class Operations:
                     except Invalid as exc:
                         item["issue"]=reason(exc)
                 catalog.append(item)
+            self.store.overview("catalog",catalog)
             return {"catalog":catalog}
         if action=="diagnose":
             return self.diagnose(p,progress)
@@ -155,13 +156,21 @@ class Operations:
             if action=="publish" and p.get("role")=="backups":
                 self.reviews.load(p["id"])
                 self.remember(p["id"])
-            return self.reviews.call(action,p,raw)
+            result=self.reviews.call(action,p,raw)
+            if action in ("review","select","reopen"):
+                m=result["manifest"]
+                s.overview("last",m["project"]+" "+m["version"])
+            return result
         if action=="connect":
             s.connect(p["token"])
+            s.overview("catalog",[])
         elif action=="disconnect":
             s.config.unlink(missing_ok=True)
+            s.overview("catalog",[])
         elif action=="foldersSave":
-            return {"folders":s.folders(p["folders"])}
+            folders=s.folders(p["folders"])
+            s.overview("catalog",[])
+            return {"folders":folders}
         elif action=="limitsSave":
             return {"limits":s.settings(p["limits"])}
         elif action in ("list","read","write","init"):

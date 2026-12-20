@@ -1,4 +1,4 @@
-import {panels,overview,activity} from './panels.js'
+import {panels,overview,activity,create} from './panels.js'
 import {dashboard,reviewFile,clearCatalog} from './dashboard.js'
 import {compare,inspect,backup,restore} from './core.js'
 import {service} from './drive.js'
@@ -189,6 +189,10 @@ action('upload','cloud',async()=>{
     if(!confirm('Отправить последний отчёт '+items[0].ts+' UTC в reports?')) return ['Отменено']
     const result=await service('sendReport',{id:items[0].id})
     return ['Отчёт отправлен',result.name]
+  }
+  if(folder==='backups'){
+    if(!confirm('Сохранить ZIP с параметрами раздела «Резервные копии» и отправить в Drive?')) return ['Отменено']
+    return create(...selection(),true)
   }
   const blob=await backup(...selection())
   if (!confirm('Отправить пакет без шифрования в '+el('role').selectedOptions[0].text+'?'))

@@ -44,6 +44,8 @@ class Store:
             db.execute("UPDATE journal SET id=lower(hex(randomblob(16))) WHERE id=''")
             db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER)")
             db.execute("CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,ts TEXT,action TEXT,body TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY,action TEXT,ts TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS overview(key TEXT PRIMARY KEY, value TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS copies(id TEXT PRIMARY KEY,ts TEXT)")
             db.executemany("INSERT OR IGNORE INTO folders VALUES (?,?)", [(r,r) for r in ROLES])
 
@@ -67,6 +69,13 @@ class Store:
                 db.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)",values.items())
             return {**maxima,"events":1000,"reports":100,**dict(db.execute("SELECT key,value FROM settings"))}
 
+    def overview(self,key,value=None):
+        with closing(sqlite3.connect(self.db)) as db,db:
+            if value is not None:
+                db.execute("INSERT OR REPLACE INTO overview VALUES(?,?)",(key,json.dumps(value)))
+            row=db.execute("SELECT value FROM overview WHERE key=?",(key,)).fetchone()
+            return json.loads(row[0]) if row else None
+
     def log(self, action, ok, *, ident="", project="", revision="", ms=0, result="", error="", report=""):
         ident = ident or uuid.uuid4().hex
         limits = self.settings()
@@ -76,6 +85,7 @@ class Store:
             db.execute("INSERT INTO journal(ts,action,ok,id,project,revision,milliseconds,result,error) "
                        "VALUES(datetime('now'),?,?,?,?,?,?,?,?)",
                        (action,ok,ident,project,revision,ms,result,error))
+            db.execute("DELETE FROM pending WHERE id=?",(ident,))
             for table,count in (("journal",limits["events"]),("reports",limits["reports"])):
                 if table=="reports":
                     if not report:

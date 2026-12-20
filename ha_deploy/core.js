@@ -51,7 +51,19 @@ export async function inspect(files, manifest) {
   return {ok, hashes, detail:lines.join('\n')}
 }
 
+async function background(method,args){
+  const worker=new Worker(new URL('./core.js',import.meta.url),{type:'module'})
+  try {
+    return await new Promise((resolve,reject)=>{
+      worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data.result)
+      worker.onerror=()=>reject(Error('Не удалось запустить обработку копии'))
+      worker.postMessage({method,args})
+    })
+  } finally { worker.terminate() }
+}
+
 export async function backup(files, manifest) {
+  if(typeof document!=='undefined') return background('backup',[files,manifest])
   const {ok,hashes} = await inspect(files, manifest)
   if (!ok) throw Error('Состав или суммы не совпадают с манифестом')
   const entries = []
@@ -62,10 +74,11 @@ export async function backup(files, manifest) {
       data += btoa(String.fromCharCode(...bytes.subarray(i,i+24576)))
     entries.push({name:file.name,data})
   }
-  return new Blob([JSON.stringify({format:'ha_deploy/1',hashes,entries})],{type:'application/json'})
+  return new Blob([JSON.stringify({format:'ha_deploy/1',created:new Date().toISOString(),appVersion:'0.3.0',hashes,entries})],{type:'application/json'})
 }
 
 export async function restore(blob) {
+  if(typeof document!=='undefined') return background('restore',[blob])
   if (!blob || blob.size > MAX_BACKUP) throw Error('Выберите копию до 29 МиБ')
   let obj, files
   try {
@@ -82,4 +95,14 @@ export async function restore(blob) {
   const result = await inspect(files, manifest)
   if (!result.ok) throw Error('Нарушена целостность копии')
   return {files,manifest,...result}
+}
+
+
+if(typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope) {
+  self.onmessage=async({data})=>{
+    try {
+      const result=await (data.method==='backup'?backup:restore)(...data.args)
+      self.postMessage({result})
+    } catch (e) { self.postMessage({error:e.message}) }
+  }
 }
