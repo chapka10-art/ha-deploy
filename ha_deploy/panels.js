@@ -1,13 +1,13 @@
 import {service} from './drive.js'
 import {backup} from './core.js'
 const el=id=>document.getElementById(id)
-const titles=['Главная','Обновления','Файлы','Google Drive','Резервные копии','Диагностика','Журнал','Настройки']
+const titles=['Главная','Обновления','Файлы','Яндекс Диск','Резервные копии','Диагностика','Журнал','Настройки']
 const names={
-  scan:'Поиск обновлений',select:'Загрузка версии',health:'Проверка Drive',testwrite:'Запись отчёта',
+  scan:'Поиск обновлений',select:'Загрузка версии',health:'Проверка Диск',testwrite:'Запись отчёта',
   diag:'Диагностика 0.2.0',reference:'Эталон',probe:'Манифест',review:'Проверка ZIP',publish:'Отправка пакета',
   retrieve:'Скачивание ZIP',detail:'Различия',picture:'Изображение',reopen:'Повторная проверка',
-  connect:'Подключение',disconnect:'Отключение',init:'Создание папок',list:'Список Drive',
-  read:'Чтение Drive',write:'Запись Drive',compare:'Сравнение',verify:'Контрольные суммы',
+  connect:'Подключение',disconnect:'Отключение',init:'Создание папок',list:'Список Диск',
+  read:'Чтение Диск',write:'Запись Диск',compare:'Сравнение',verify:'Контрольные суммы',
   hashes:'Манифест',backup:'Копия JSON',restore:'Восстановление JSON',diagnose:'Диагностика',
   sendReport:'Отправка отчёта',createCopy:'Создание копии',verifyCopy:'Проверка копии',
   compareCopies:'Сравнение копий',restoreCopy:'Восстановление',downloadCopy:'Скачивание копии',
@@ -59,7 +59,7 @@ export function overview(state,initial){
   if(state.jobs.length) activity()
   if(initial) for(const k of limits) el('limit-'+k).value=state.limits[k]
   const access=state.log.find(r=>['connect','health','scan','list','read'].includes(r[1]))
-  el('driveBadge').textContent='Drive · '+(!state.connected?'не подключён':!access?'профиль сохранён':access[2]?'был доступен':'ошибка доступа')
+  el('driveBadge').textContent='Диск · '+(!state.connected?'не подключён':!access?'профиль сохранён':access[2]?'был доступен':'ошибка доступа')
   el('errors').textContent=state.log.filter(r=>!r[2]).slice(0,5).map(r=>r[0]+' UTC · '+title(r[1])).join('\n')||'Нет ошибок в последних 100 событиях'
 }
 async function journal(){
@@ -90,7 +90,7 @@ export async function create(files,manifest,upload=false){
   if(upload){
     try {
       const sent=await service('uploadCopy',{id:r.id})
-      return ['Сохранено локально и в Drive',sent.name]
+      return ['Сохранено локально и в Диск',sent.name]
     } catch(e){throw Error('Копия сохранена локально. '+e.message)}
   }
   return ['Сохранено локально · '+r.manifest.project+' '+r.manifest.version+' · файлов: '+r.manifest.files.length]
@@ -165,7 +165,7 @@ export function panels(action,save,selection) {
         save((id==='restoreCopy'?'restore-':'backup-')+key.slice(0,12)+'.zip',data)
         return [id==='restoreCopy'?'Пакет восстановления проверен и скачан. Установка вручную.':'Копия скачана']
       }
-      if(id==='uploadCopy') return ['Записано в Drive',data.name]
+      if(id==='uploadCopy') return ['Записано в Диск',data.name]
       if(id==='verifyCopy') return ['Целостность подтверждена',data.manifest.files.map(f=>f.path+' · '+f.size+' Б · '+f.sha256).join('\n')]
       const status={added:'Новый',changed:'Изменён',removed:'Отсутствует',same:'Без изменений'}
       return ['Сравнение с эталоном',data.rows.map(r=>status[r.status]+' · '+r.path).join('\n')]

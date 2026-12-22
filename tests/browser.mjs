@@ -16,6 +16,17 @@ async function smoke(){
     el(id).files=d.files
   }
   const check=(ok,name)=>{if(!ok) throw Error(name)}
+  const opened=window.open
+  window.open=()=>null
+  el('clientId').value=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
+  el('clientSecret').value=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')
+  await click('authorize')
+  check(el('clientSecret').value==='' && !el('oauthLink').hidden,'OAuth start')
+  check(el('oauthLink').href.startsWith('https://oauth.yandex.ru/authorize?'),'OAuth official URL')
+  el('authCode').value='123456'
+  await click('connect')
+  check(el('authCode').value==='' && el('cloud').textContent.includes('сохранено'),'OAuth complete '+el('cloud').textContent)
+  window.open=opened
   const sample=new File(['private-sample'],'test.yaml')
   pick('old',sample)
   pick('new',new File(['other'],'new.yaml'))

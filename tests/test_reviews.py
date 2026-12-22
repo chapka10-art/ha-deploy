@@ -72,11 +72,11 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(self.store.health(),{"files":[]})
         with patch.object(self.store,"run") as run:
             self.review.call("testwrite",{},b"")
-            self.assertTrue(run.call_args.args[1].startswith("deploy:reports/"))
+            self.assertTrue(run.call_args.args[1].startswith("deploy:HA-Deploy/reports/"))
         self.store.config.touch()
         for error,reason in [(b"invalid_grant secret","auth"),(b"dial tcp secret","network"),
                              (b"403 secret","denied")]:
-            with patch("storage.subprocess.run",side_effect=subprocess.CalledProcessError(1,[],stderr=error)):
+            with patch.object(self.store,"refresh"), patch("storage.subprocess.run",side_effect=subprocess.CalledProcessError(1,[],stderr=error)):
                 with self.assertRaisesRegex(DriveError,"^"+reason+"$"):
                     self.store.health()
 

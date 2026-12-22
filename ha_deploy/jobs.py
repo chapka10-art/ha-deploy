@@ -1,4 +1,4 @@
-"""One worker serializes Drive profile use. HTTP requests never wait for rclone."""
+"""One worker serializes Диск profile use. HTTP requests never wait for rclone."""
 import hashlib
 import json
 import queue
@@ -12,18 +12,18 @@ from datetime import datetime, timezone
 from packages import Invalid
 from storage import DriveError
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 ERRORS = {
     "cursor":"Недопустимая позиция страницы",
-    "auth":"Повторите авторизацию Google Drive", "network":"Сеть недоступна",
+    "auth":"Повторите авторизацию Яндекс Диск", "network":"Сеть недоступна",
     "denied":"Доступ запрещён или папка недоступна", "timeout":"Истекло время операции",
-    "disconnected":"Drive не подключён", "rclone":"rclone недоступен",
+    "disconnected":"Диск не подключён", "rclone":"rclone недоступен",
     "capacity":"Нет места в хранилище пакетов", "limits":"Превышены ограничения пакета",
     "invalid":"Некорректные параметры", "checksum":"Не совпадает SHA-256",
     "structure":"Повреждён ZIP", "manifest":"Некорректный манифест",
     "unknown":"Объект не найден", "folder":"Папка недоступна", "internal":"Внутренняя ошибка",
     "stale":"Файл изменился", "project":"Другой проект", "size":"Ошибка размера",
-    "cloud":"Ошибка Google Drive", "storage":"Ошибка сохранения результата",
+    "cloud":"Ошибка Яндекс Диск", "storage":"Ошибка сохранения результата",
     "duplicate":"Дубликат", "count":"Недопустимое число файлов", "path":"Недопустимый путь",
     "special":"Ссылка или специальный файл", "extra":"Лишний файл", "missing":"Файл отсутствует",
     "version":"Некорректная версия", "extension":"Недопустимый тип", "ratio":"Опасное сжатие"

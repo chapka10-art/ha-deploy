@@ -1,8 +1,8 @@
 name: HA Deploy
-version: '0.3.0'
+version: '0.4.0'
 slug: ha_deploy
 url: https://github.com/chapka10-art/ha-deploy
-description: Check dashboard ZIPs, compare versions and back up files to Google Drive
+description: Проверка ZIP дашбордов, сравнение версий и резервные копии на Яндекс Диске
 arch:
   - aarch64
   - amd64

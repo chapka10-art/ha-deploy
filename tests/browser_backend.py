@@ -5,6 +5,14 @@ from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"ha_deploy"))
 from server import Store, Server
+import oauth
+import secrets
+
+def mock_exchange(fields):
+    if fields.get("code")!="123456":
+        raise oauth.OAuthError("auth")
+    return dict(access_token=secrets.token_urlsafe(24),refresh_token=secrets.token_urlsafe(24),expires_in=3600)
+oauth.exchange=mock_exchange
 from test_packages import sample
 
 MOCK = {
@@ -24,13 +32,19 @@ class Fixture(Store):
     def run(self, *args, config=None, data=None, output=None):
         command,path = args[:2]
         if command=="lsjson" and path=="deploy:":
-            return b'[{"Name":"packages"}]'
-        if command=="lsjson" and path=="deploy:packages":
-            return json.dumps([dict(Name=k,Size=len(v)) for k,v in MOCK.items()])
-        if command=="cat" and path.startswith("deploy:packages/"):
-            output.write(MOCK[path.split("/")[1]])
+            return b"[]"
+        if command=="mkdir" and path=="deploy:HA-Deploy":
             return b""
-        if command=="rcat" and path.startswith("deploy:archive/") and data==MOCK["aaa.zip"]:
+        if command=="mkdir" and path.startswith("deploy:HA-Deploy/"):
+            return b""
+        if command=="lsjson" and path=="deploy:HA-Deploy":
+            return b'[{"Name":"packages"}]'
+        if command=="lsjson" and path=="deploy:HA-Deploy/packages":
+            return json.dumps([dict(Name=k,Size=len(v)) for k,v in MOCK.items()])
+        if command=="cat" and path.startswith("deploy:HA-Deploy/packages/"):
+            output.write(MOCK[path.split("/")[2]])
+            return b""
+        if command=="rcat" and path.startswith("deploy:HA-Deploy/archive/") and data==MOCK["aaa.zip"]:
             return b""
         raise AssertionError("Unexpected cloud request")
 

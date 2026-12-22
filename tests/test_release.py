@@ -80,7 +80,7 @@ class ReleaseTests(unittest.TestCase):
     def test_image_context(self):
         path=BASE/"ha_deploy"
         allowed={s[1:] for s in (path/".dockerignore").read_text().splitlines() if s.startswith("!")}
-        copied=next(s.split()[1:-1] for s in (path/"Dockerfile").read_text().splitlines() if s.startswith("COPY "))
+        copied=next(s.split()[1:-1] for s in (path/"Dockerfile").read_text().splitlines() if s.startswith("COPY ") and "--from=" not in s)
         self.assertEqual(set(copied),allowed-{"Dockerfile"})
         self.assertTrue(set(ASSETS)<=set(copied))
         self.assertTrue(all((path/name).is_file() for name in copied))
