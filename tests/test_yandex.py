@@ -72,6 +72,46 @@ class YandexTests(unittest.TestCase):
         self.assertNotIn(self.secret,str(run.call_args))
         self.assertNotIn(self.token['access_token'],str(run.call_args))
 
+    def test_api_authorization_and_no_secret_responses(self):
+        import http.client
+        import threading
+        from server import Server
+        with Server(('127.0.0.1',0),self.store,local=True) as server:
+            worker=threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                def post(action,params):
+                    conn=http.client.HTTPConnection('127.0.0.1',server.server_port)
+                    conn.request('POST','/service/'+action,json.dumps(params),{'X-HA-Deploy':'1'})
+                    response=conn.getresponse();data=response.read();conn.close()
+                    return response.status,json.loads(data)
+                status,session=post('authorize',dict(client_id=self.client,client_secret=self.secret))
+                self.assertEqual(status,200)
+                self.assertNotIn(self.secret,str(session))
+                with patch('oauth.exchange',return_value=self.token),patch.object(self.store,'run'):
+                    status,task=post('connect',dict(session=session['session'],code='123456'))
+                    self.assertEqual(status,202)
+                    for _ in range(100):
+                        status,result=post('poll',task)
+                        if status!=202:break
+                        time.sleep(.01)
+                    self.assertEqual(status,200)
+                status,state=post('state',{})
+                self.assertTrue(state['connected'])
+                public=json.dumps([state,self.store.records({}),result])
+                for value in (self.secret,self.token['access_token'],self.token['refresh_token']):
+                    self.assertNotIn(value,public)
+                status,task=post('disconnect',{})
+                for _ in range(100):
+                    status,result=post('poll',task)
+                    if status!=202:break
+                    time.sleep(.01)
+                self.assertEqual(status,200)
+                self.assertFalse(self.store.config.exists())
+            finally:
+                server.shutdown()
+                worker.join()
+
     def test_refresh_survives_restart(self):
         self.profile()
         parser=configparser.ConfigParser();parser.read(self.store.config)
