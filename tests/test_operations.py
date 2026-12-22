@@ -83,7 +83,7 @@ class OperationsTests(unittest.TestCase):
             self.assertEqual(run.call_count,2)
         with patch.object(self.store,"_run",side_effect=DriveError("network")) as run:
             with self.assertRaises(DriveError):
-                self.store.run("rcat","deploy:reports/x")
+                self.store.run("rcat","deploy:HA-Deploy/reports/x")
             self.assertEqual(run.call_count,1)
 
     def test_interrupted_job(self):
@@ -97,10 +97,10 @@ class OperationsTests(unittest.TestCase):
     def test_full_diagnostics(self):
         self.store.config.touch()
         def fake(cmd,path,*args,**kwargs):
-            if path=="deploy:":
+            if path=="deploy:HA-Deploy":
                 return json.dumps([{"Name":k} for k in self.store.folders()])
             if cmd=="rcat":
-                self.assertTrue(path.startswith("deploy:reports/"))
+                self.assertTrue(path.startswith("deploy:HA-Deploy/reports/"))
                 self.assertNotIn(b"secret",kwargs["data"])
                 return b""
             return b"[]"

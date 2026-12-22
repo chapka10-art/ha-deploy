@@ -91,7 +91,7 @@ export async function backup(files, manifest) {
       data += btoa(String.fromCharCode(...bytes.subarray(i,i+24576)))
     entries.push({name:file.name,data})
   }
-  return new Blob([JSON.stringify({format:'ha_deploy/1',created:new Date().toISOString(),appVersion:'0.3.0',hashes,entries})],{type:'application/json'})
+  return new Blob([JSON.stringify({format:'ha_deploy/1',created:new Date().toISOString(),appVersion:'0.4.0',hashes,entries})],{type:'application/json'})
 }
 
 export async function restore(blob) {

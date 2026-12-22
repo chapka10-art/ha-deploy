@@ -64,12 +64,12 @@ class Operations:
         space=shutil.disk_usage(self.store.path).free//1024**2
         add("Свободно",f"{space} МиБ",space>=32)
         add("Очередь и выполняемые задачи",len(self.jobs.snapshot()))
-        add("Профиль Drive","сохранён" if self.store.config.exists() else "не подключён")
+        add("Профиль Диск","сохранён" if self.store.config.exists() else "не подключён")
         progress(15)
         try:
-            folders=json.loads(self.store.run("lsjson","deploy:","--dirs-only","--max-depth","1"))
+            folders=json.loads(self.store.run("lsjson","deploy:HA-Deploy","--dirs-only","--max-depth","1"))
             names=[r["Name"] for r in folders]
-            add("Google Drive, авторизация и корень","доступны")
+            add("Яндекс Диск, авторизация и корень","доступны")
             for role,name in self.store.folders().items():
                 try:
                     if names.count(name)!=1:
@@ -79,7 +79,7 @@ class Operations:
                 except Exception as exc:
                     add("Чтение "+role,ERRORS[reason(exc)],False)
         except Exception as exc:
-            add("Drive, авторизация и чтение каталогов",ERRORS[reason(exc)],False)
+            add("Диск, авторизация и чтение каталогов",ERRORS[reason(exc)],False)
         progress(50)
         if p.get("write") is True:
             try:
@@ -202,9 +202,11 @@ class Operations:
                 s.overview("last",m["project"]+" "+m["version"])
             return result
         if action=="connect":
-            s.connect(p["token"])
+            client_id,client_secret,token=s.oauth.finish(p["session"],p["code"])
+            s.connect(token,client_id,client_secret)
             s.overview("catalog",[])
         elif action=="disconnect":
+            s.oauth.clear()
             s.config.unlink(missing_ok=True)
             s.overview("catalog",[])
         elif action=="foldersSave":

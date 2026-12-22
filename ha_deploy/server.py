@@ -84,6 +84,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
             if action=="publish" and params.get("role") not in ("archive","backups"):
                 return self.reply({"error":"denied"},403)
+            if action=="authorize":
+                origin=urlsplit(self.headers.get('Origin',''))
+                if self.server.peer!='127.0.0.1' and origin.scheme!='https':
+                    return self.reply({'error':'invalid'},403)
+                return self.reply(store.oauth.start(params.get("client_id"),params.get("client_secret")))
+            if action=='connect' and self.server.peer!='127.0.0.1' and urlsplit(self.headers.get('Origin','')).scheme!='https':
+                return self.reply({'error':'invalid'},403)
             if action in BACKGROUND:
                 return self.reply({"job":ops.jobs.submit(action,params,raw if binary else b"")},202)
             if action=="poll":

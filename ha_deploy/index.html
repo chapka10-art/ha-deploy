@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src blob:; worker-src 'self'; base-uri 'none'; form-action 'none'">
-<title>HA Deploy 0.3.0</title>
+<title>HA Deploy 0.4.0</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px;background:#101820;color:#eef6fa;font:16px/1.5 system-ui}
 section{margin:18px 0;padding:20px;border:1px solid #365064;background:#192934}
@@ -37,20 +37,20 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 @media(max-width:660px){nav{display:grid;grid-template-columns:repeat(2,1fr)}body{padding:8px}section{padding:12px}button{min-height:42px}input,select{font-size:16px;width:100%}.row{gap:4px}h1{font-size:20px}}
 </style></head>
 <body>
-<header><h1>HA Deploy <small>0.3.0</small></h1><span id="driveBadge">Проверка сервера…</span></header>
+<header><h1>HA Deploy <small>0.4.0</small></h1><span id="driveBadge">Проверка сервера…</span></header>
 <nav aria-label="Разделы" id="nav"></nav>
 <div id="tasks" aria-live="polite"></div><output id="notice"></output>
 <main>
 <article id="home"><section><h2>Состояние дашбордов</h2>
 <div class="row facts"><div>Последний проверенный<strong id="lastChecked">Пакетов нет</strong></div>
-<div>Последняя доступная версия<strong id="latest">Запросите список Drive</strong></div>
+<div>Последняя доступная версия<strong id="latest">Запросите список Диск</strong></div>
 <div>Активные операции<strong id="activeCount">0</strong></div></div>
 <button id="updates">Проверить обновления дашбордов</button>
 <p>Результаты проверки доступны в разделах «Обновления» и «Файлы». Установка выполняется администратором.</p>
 <pre id="homeStatus"></pre></section><section><h2>Последние ошибки</h2><pre id="errors"></pre></section></article>
 <article id="updatesPage" hidden><section><h2>Обновления</h2>
-<button id="rescan">Обновить список из Drive</button>
-<label>Версии Google Drive <select id="versions"></select></label>
+<button id="rescan">Обновить список из Диск</button>
+<label>Версии Яндекс Диск <select id="versions"></select></label>
 <button id="choose">Проверить выбранную версию</button>
 <pre id="catalog"></pre>
 
@@ -87,12 +87,15 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 
 </article>
 <article id="drivePage" hidden>
-<section><h2>Google Drive</h2>
+<section><h2>Яндекс Диск</h2>
 <p id="connection">Проверка подключения…</p>
 <details><summary>Подключение HA-Deploy</summary>
-<p>Для rclone выберите drive.readonly,drive.file. Это разрешает чтение всех доступных аккаунту файлов. Используйте отдельную учётную запись. Старые широкие разрешения нужно отозвать в Google.</p>
-<p>Используйте отдельную авторизацию rclone для HA Deploy. JSON хранится в закрытом каталоге дополнения. Не передавайте его в журнал или чат.</p>
-<label>OAuth JSON <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+<p>Создайте собственное OAuth-приложение Яндекса с единственным правом cloud_api:disk.app_folder. Redirect URI — https://oauth.yandex.ru/verification_code. Не передавайте секреты в чат.</p>
+<label>Client ID <input id="clientId" autocomplete="off" spellcheck="false"></label>
+<label>Client Secret <input id="clientSecret" type="password" autocomplete="off" spellcheck="false"></label>
+<button id="authorize">Авторизоваться в Яндексе</button>
+<a id="oauthLink" target="_blank" rel="noopener noreferrer" hidden>Открыть Яндекс OAuth</a>
+<label>Одноразовый код <input id="authCode" type="password" autocomplete="off" spellcheck="false"></label>
 <button id="connect">Проверить и сохранить</button><button id="disconnect">Удалить подключение</button>
 
 </details>
@@ -115,7 +118,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <section><h2>Локальные копии</h2>
 <div class="row"><label>Копия<select id="copyList"></select></label><label>Эталон<select id="copyBase"></select></label></div>
 <button id="verifyCopy">Проверить</button><button id="compareCopies">Сравнить</button>
-<button id="downloadCopy">Скачать ZIP</button><button id="uploadCopy">Выгрузить в Drive</button>
+<button id="downloadCopy">Скачать ZIP</button><button id="uploadCopy">Выгрузить в Диск</button>
 <button id="restoreCopy">Подготовить ZIP восстановления</button>
 <pre id="copyResult" role="status"></pre></section>
 <section><h2>Совместимость с JSON</h2>
@@ -131,7 +134,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <button id="diag">Запустить диагностику</button>
 <p>Отчёты сохраняются автоматически после каждой фоновой операции.</p>
 <label>Сохранённые отчёты <select id="reportList"></select></label>
-<button id="viewReport">Просмотреть</button><button id="save">Скачать отчёт</button><button id="sendReport">Отправить в Drive</button>
+<button id="viewReport">Просмотреть</button><button id="save">Скачать отчёт</button><button id="sendReport">Отправить в Диск</button>
 <pre id="reportStatus"></pre><pre id="diagnostic" role="status"></pre></section></article>
 <article id="logPage" hidden><section><h2>Журнал операций</h2>
 <div class="row"><label>Дата UTC<input type="date" id="logDate"></label><label>Операция<select id="logType"><option value="">Все</option></select></label><label>Статус<select id="logStatus"><option value="">Все</option><option value="1">Успешно</option><option value="0">Ошибки</option></select></label></div>
@@ -140,7 +143,7 @@ pre:empty{margin:0}.row>*{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 <p>Выберите старый TXT-отчёт или оставьте поле пустым для чтения журнала этого браузера. Переносятся время, вид события и статус. Текст ошибок и имена файлов не отправляются.</p>
 <input id="oldLog" type="file" accept=".txt"><button id="importEvents">Перенести события</button></details>
 <pre id="filterResult"></pre><pre id="log"></pre></section></article>
-<article id="settingsPage" hidden><section><h2>Каталоги Google Drive</h2><div class="row">
+<article id="settingsPage" hidden><section><h2>Каталоги Яндекс Диск</h2><div class="row">
 <label>Входящие пакеты <input id="packages" value="packages"></label>
 <label>Копии <input id="backups" value="backups"></label>
 <label>Отчёты <input id="reports" value="reports"></label>

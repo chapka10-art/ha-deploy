@@ -25,7 +25,7 @@ export async function service(action, params={}, send=fetch) {
   if (!response.ok) {
     const {error} = await response.json().catch(()=>({}))
     const messages = {
-      disconnected:'Подключите Google Drive', auth:'Авторизация истекла или отозвана. Повторите подключение.',
+      disconnected:'Подключите Яндекс Диск', auth:'Авторизация истекла или отозвана. Повторите подключение.',
       denied:'Нет доступа к папке либо не хватает прав', network:'Ошибка сети. Повторите запрос позже.',
       rclone:'rclone недоступен', folder:'Проверьте папку packages и её уникальность',
       structure:'Неверная структура ZIP или неподдерживаемый метод упаковки', size:'Ошибка размера или CRC',
@@ -34,7 +34,7 @@ export async function service(action, params={}, send=fetch) {
       manifest:'Нет корректного manifest.json', missing:'Не хватает заявленных файлов',
       extra:'В ZIP есть незаявленные файлы', checksum:'SHA-256 не совпадает', ratio:'Превышен коэффициент сжатия',
       version:'Нужна версия X.Y.Z', project:'Эталон относится к другому проекту',
-      stale:'Пакет в Drive изменился. Обновите список.', unknown:'Нет проверенной версии',
+      stale:'Пакет в Диск изменился. Обновите список.', unknown:'Нет проверенной версии',
       capacity:'Лимит хранилища пакетов исчерпан',limits:'Превышены заданные ограничения пакетов',
       busy:'Очередь заполнена. Повторите позже.',timeout:'Время операции истекло',
       storage:'Не удалось сохранить результат',invalid:'Проверьте параметры операции'
@@ -46,7 +46,7 @@ export async function service(action, params={}, send=fetch) {
     }
     if (response.status===413) throw Error('Превышен размер запроса')
     if (response.status===400) throw Error('Проверьте подключение, названия папок и выбранный файл')
-    throw Error('Ошибка сервера или Google Drive. Проверьте авторизацию и доступ к папке')
+    throw Error('Ошибка сервера или Яндекс Диск. Проверьте авторизацию и доступ к папке')
   }
   return ['read','picture','retrieve','downloadCopy','restoreCopy'].includes(action) ? response.blob() : response.json()
 }

@@ -2,7 +2,7 @@ name: HA Deploy CI
 
 on:
   push:
-    branches: ['release/0.3.0', main]
+    branches: ['release/0.4.0', main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -36,11 +36,11 @@ jobs:
           python -B tests/check_yaml.py
           python -m compileall -q ha_deploy tests
           for file in ha_deploy/*.js tests/*.mjs; do node --check "$file"; done
-      - name: Python tests (38)
+      - name: Python tests
         env:
           PYTHONPATH: ha_deploy
         run: python -B -m unittest discover -s tests -v
-      - name: JavaScript tests (9)
+      - name: JavaScript tests
         run: node --test tests/*.test.mjs
 
   docker:

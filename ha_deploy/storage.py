@@ -1,4 +1,4 @@
-"""Private state and a fixed set of Google Drive operations."""
+"""Private state and a fixed set of Yandex Disk operations."""
 import json
 import os
 import re
@@ -8,13 +8,14 @@ import tempfile
 import uuid
 import time
 import threading
+import configparser
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = "1yKuR5JZwwc2zT0An0MV_Gis_wRwM6Spt"
+ROOT = "HA-Deploy"
 ROLES = ("packages", "backups", "reports", "archive")
-SCOPE = "drive.readonly,drive.file"
+SCOPE = "cloud_api:disk.app_folder"
 OUTPUTS = ("backups","reports","archive")
 MAX = 29 * 1024 * 1024
 EVENTS = ("compare", "verify", "hashes", "backup", "restore", "diag")
@@ -34,7 +35,11 @@ class Store:
         self.path = Path(path)
         self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.execution = threading.local()
-        self.config = self.path / "drive.conf"
+        from oauth import Sessions
+        self.oauth=Sessions()
+        self.profile_lock=threading.RLock()
+        os.chmod(self.path,0o700)
+        self.config = self.path / "yandex.conf"
         self.db = self.path / "deploy.sqlite"
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS folders(role TEXT PRIMARY KEY, name TEXT)")
@@ -55,6 +60,21 @@ class Store:
             db.execute("CREATE TABLE IF NOT EXISTS inputs(name TEXT PRIMARY KEY)")
             current=db.execute("SELECT name FROM folders WHERE role='packages'").fetchone()[0]
             db.executemany("INSERT OR IGNORE INTO inputs VALUES(?)",[("packages",),(current.casefold(),)])
+            db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)")
+            if not db.execute("SELECT 1 FROM migrations WHERE name='yandex-0.4.0'").fetchone():
+                old=self.path/'drive.conf'
+                if old.exists():
+                    isolated=self.path/'legacy-google'
+                    isolated.mkdir(mode=0o700,exist_ok=True)
+                    os.chmod(isolated,0o700)
+                    target=isolated/'drive.conf'
+                    if target.exists():
+                        raise DriveError('storage')
+                    os.chmod(old,0o600)
+                    os.replace(old,target)
+                db.execute("DELETE FROM scan_items")
+                db.execute("DELETE FROM overview WHERE key='catalog'")
+                db.execute("INSERT INTO migrations VALUES('yandex-0.4.0')")
 
     def output_allowed(self,role,folder):
         with closing(sqlite3.connect(self.db)) as db:
@@ -160,19 +180,33 @@ class Store:
                 db.execute("DELETE FROM journal")
             return db.execute("SELECT ts,action,ok FROM journal ORDER BY ts DESC,rowid DESC LIMIT 100").fetchall()
 
-    def connect(self, token):
+    def connect(self, token, client_id=None, client_secret=None):
         if not isinstance(token, dict) or not all(
             isinstance(token.get(k), str) and 0 < len(token[k]) <= 8192
-            for k in ("access_token", "refresh_token", "expiry")
+            for k in ("access_token", "refresh_token")
         ):
             raise ValueError("oauth")
-        clean = {k:token[k] for k in ("access_token", "refresh_token", "expiry")}
-        clean["token_type"] = "Bearer"
+        if (not isinstance(client_id,str) or not re.fullmatch(r'[a-fA-F0-9]{32}',client_id)
+                or not isinstance(client_secret,str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,256}',client_secret)
+                or any(c in token[k] for k in ('access_token','refresh_token') for c in '\r\n\x00')
+                or type(token.get('expires_in')) is not int or not 1<=token['expires_in']<=10**10):
+            raise ValueError('oauth')
+        from datetime import timedelta
+        clean = {k:token[k] for k in ("access_token", "refresh_token")}
+        clean['expiry']=(datetime.now(timezone.utc)+timedelta(seconds=token['expires_in'])).isoformat()
+        clean["token_type"] = "OAuth"
         tmp = self.path / "pending.conf"
-        tmp.write_text("[deploy]\ntype = drive\nscope = "+SCOPE+"\nroot_folder_id = "+ROOT+
-                       "\ntoken = "+json.dumps(clean)+"\n", encoding="utf-8")
         try:
+            with open(tmp,'w',encoding='utf-8',opener=lambda p,f:os.open(p,f,0o600)) as stream:
+                os.chmod(tmp,0o600)
+                stream.write('[deploy]\ntype = yandex\napp_folder = true\nclient_id = '+client_id+
+                             '\nclient_secret = '+client_secret+'\ntoken = '+json.dumps(clean)+'\n')
+                stream.flush()
+                os.fsync(stream.fileno())
             self.run("lsjson", "deploy:", "--dirs-only", "--max-depth", "1", config=tmp)
+            self.run('mkdir','deploy:'+ROOT,config=tmp)
+            for role in OUTPUTS:
+                self.run('mkdir','deploy:'+ROOT+'/'+self.folders()[role],config=tmp)
             os.replace(tmp, self.config)
         finally:
             tmp.unlink(missing_ok=True)
@@ -199,7 +233,8 @@ class Store:
         profile = config or self.config
         if not profile.exists():
             raise DriveError("disconnected")
-        cmd = ["rclone", "--config", str(profile), "--drive-skip-shortcuts", "--drive-scope", SCOPE,
+        self.refresh(profile)
+        cmd = ["rclone", "--config", str(profile), "--yandex-app-folder",
                "--retries", "1", "--low-level-retries", "2", *args]
         try:
             proc = subprocess.run(cmd, input=data, timeout=self.remaining(), check=True,
@@ -210,7 +245,7 @@ class Store:
             for reason, markers in (
                 ("auth", (b"invalid_grant", b"refresh token", b"401", b"expired", b"unauthorized")),
                 ("denied", (b"403", b"permission", b"not found", b"404")),
-                ("network", (b"timeout", b"dial tcp", b"connection", b"no such host")),
+                ("network", (b"429",b"500",b"502",b"503",b"504",b"timeout", b"dial tcp", b"connection", b"no such host")),
             ):
                 if any(marker in message for marker in markers):
                     raise DriveError(reason) from None
@@ -221,8 +256,46 @@ class Store:
             raise DriveError("rclone") from None
         return proc.stdout
 
+    def refresh(self, profile):
+        """Refresh atomically, retaining the previous profile on every failure."""
+        from oauth import exchange, OAuthError
+        from datetime import timedelta
+        with self.profile_lock:
+            try:
+                parser=configparser.ConfigParser(interpolation=None)
+                parser.read(profile,encoding='utf-8')
+                section=parser['deploy']
+                if section.get('type')!='yandex' or section.get('app_folder')!='true':
+                    raise DriveError('auth')
+                token=json.loads(section['token'])
+                expiry=datetime.fromisoformat(token['expiry'].replace('Z','+00:00'))
+                if expiry>datetime.now(timezone.utc)+timedelta(seconds=60):
+                    return
+                fresh=exchange(dict(grant_type='refresh_token',client_id=section['client_id'],
+                    client_secret=section['client_secret'],refresh_token=token['refresh_token']))
+                if (not isinstance(fresh.get('access_token'),str) or not fresh['access_token']
+                        or type(fresh.get('expires_in')) is not int or not 1<=fresh['expires_in']<=10**10):
+                    raise DriveError('auth')
+                token.update(access_token=fresh['access_token'],token_type='OAuth',
+                    refresh_token=fresh.get('refresh_token') or token['refresh_token'],
+                    expiry=(datetime.now(timezone.utc)+timedelta(seconds=fresh['expires_in'])).isoformat())
+                section['token']=json.dumps(token)
+                descriptor,name=tempfile.mkstemp(prefix='refresh-',suffix='.conf',dir=self.path)
+                try:
+                    with os.fdopen(descriptor,'w',encoding='utf-8') as stream:
+                        parser.write(stream)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(name,profile)
+                finally:
+                    Path(name).unlink(missing_ok=True)
+            except OAuthError as exc:
+                raise DriveError(str(exc)) from None
+            except (ValueError,KeyError,TypeError,configparser.Error):
+                raise DriveError('auth') from None
+
     def health(self):
-        rows = json.loads(self.run("lsjson","deploy:","--dirs-only","--max-depth","1"))
+        rows = json.loads(self.run("lsjson","deploy:"+ROOT,"--dirs-only","--max-depth","1"))
         names = [row["Name"] for row in rows]
         if names.count(self.folders()["packages"]) != 1:
             raise DriveError("folder")
@@ -234,9 +307,9 @@ class Store:
             if not all(self.output_allowed(r,folders[r]) for r in OUTPUTS):
                 raise ValueError("folders")
             for r in OUTPUTS:
-                self.run("mkdir","deploy:"+folders[r])
+                self.run("mkdir","deploy:"+ROOT+"/"+folders[r])
             return {}
-        base = "deploy:"+folders[role]
+        base = "deploy:"+ROOT+"/"+folders[role]
         if action in ("write","zip"):
             if ((action,role) not in (("write","reports"),("zip","archive"),("zip","backups"))
                     or not self.output_allowed(role,folders[role])):
@@ -245,6 +318,7 @@ class Store:
                 raise ValueError("size")
             suffix = ".zip" if action=="zip" else ".txt"
             filename = datetime.now(timezone.utc).strftime("ha-deploy-%Y%m%d-%H%M%S-")+uuid.uuid4().hex+suffix
+            self.run("mkdir",base)
             self.run("rcat", base+"/"+filename, "--size", str(len(data)), data=data)
             return {"name":filename}
         rows = json.loads(self.run("lsjson", base, "--files-only", "--max-depth", "1",
@@ -265,7 +339,7 @@ class Store:
         name=row["name"]
         if not valid_name(name) or not 0<=row["size"]<=MAX:
             raise ValueError("file")
-        base="deploy:"+self.folders()[role]
+        base="deploy:"+ROOT+"/"+self.folders()[role]
         with tempfile.TemporaryFile(dir=self.path) as out:
             self.run("cat", base+"/"+name, "--count", str(MAX+1), output=out)
             out.seek(0)

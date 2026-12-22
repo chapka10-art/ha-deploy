@@ -33,7 +33,7 @@ function reset() {
 }
 export function clearCatalog() {
   candidates=[]
-  el('latest').textContent='Запросите список Drive'
+  el('latest').textContent='Запросите список Диск'
   el('versions').replaceChildren()
   el('catalog').textContent=''
 }
@@ -85,7 +85,7 @@ function populate(zips){
   el('latest').textContent=Array.from(latest,([p,v])=>p+' '+v).join(' · ')||'Нет проверенных версий'
   el('versions').replaceChildren(...candidates.map(r=>new Option(r.project+' · '+r.version+' · '+r.name,r.name)))
   el('catalog').textContent=['Проверено ZIP: '+zips.length+' · допущено: '+candidates.length,...candidates.map(r=>r.project+' '+r.version+' · '+r.date+' · '+r.name+' · проверен'),...errors].join('\n')
-  diagnostic='Проверка Drive · ZIP: '+zips.length+' · отклонено: '+errors.length
+  diagnostic='Проверка Диск · ZIP: '+zips.length+' · отклонено: '+errors.length
 }
 
 async function showPartial() {

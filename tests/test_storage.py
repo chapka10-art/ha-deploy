@@ -32,20 +32,20 @@ class StorageTests(unittest.TestCase):
 
     def test_profile(self):
         with patch.object(self.store,"run"):
-            self.store.connect(dict(access_token="fake",refresh_token="fake",expiry="fake",
-                                    other="\n[remote]"))
+            self.store.connect(dict(access_token="fake",refresh_token="fake",expires_in=3600,
+                                    other="\n[remote]"),"a"*32,"b"*32)
         profile = self.store.config.read_text()
-        self.assertIn(ROOT,profile)
+        self.assertIn("type = yandex",profile)
         self.assertNotIn("[remote]",profile)
         with patch("storage.subprocess.run") as run:
             self.store.execute("init",None)
             self.assertEqual(run.call_count,3)
-            self.assertIn("--drive-skip-shortcuts",run.call_args.args[0])
+            self.assertIn("--yandex-app-folder",run.call_args.args[0])
 
     def test_cloud(self):
         with patch.object(self.store,"run") as run:
             self.store.execute("write","reports",data=b"test")
-            self.assertTrue(run.call_args.args[1].startswith("deploy:reports/"))
+            self.assertTrue(run.call_args.args[1].startswith("deploy:HA-Deploy/reports/"))
             self.assertEqual(run.call_args.kwargs["data"], b"test")
             rows = [{"Name":"sample.json","Size":3}]
             run.return_value = json.dumps(rows)
@@ -66,7 +66,7 @@ class StorageTests(unittest.TestCase):
         with patch.object(self.store,"run") as run:
             self.store.execute("init",None)
             self.assertEqual({c.args[1] for c in run.call_args_list},
-                             {"deploy:reports","deploy:archive","deploy:backups"})
+                             {"deploy:HA-Deploy/reports","deploy:HA-Deploy/archive","deploy:HA-Deploy/backups"})
             run.reset_mock()
             for action,role in (("write","packages"),("zip","packages"),("write","backups"),
                                 ("zip","reports"),("write","archive")):
@@ -81,8 +81,8 @@ class StorageTests(unittest.TestCase):
 
     def test_oauth_scope_is_fixed(self):
         with patch("storage.subprocess.run") as run:
-            self.store.connect(dict(access_token="fake",refresh_token="fake",expiry="fake",scope="drive"))
+            self.store.connect(dict(access_token="fake",refresh_token="fake",expires_in=3600,scope="drive"),"a"*32,"b"*32)
             cmd=run.call_args.args[0]
-            self.assertEqual(cmd[cmd.index("--drive-scope")+1],"drive.readonly,drive.file")
-            self.assertIn("scope = drive.readonly,drive.file\n",self.store.config.read_text())
+            self.assertEqual("--yandex-app-folder" in cmd,True)
+            self.assertIn("app_folder = true\n",self.store.config.read_text())
             self.assertNotIn("fake",str(cmd))

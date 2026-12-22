@@ -88,7 +88,7 @@ class Reviews:
             catalog["rejected"]=sum("issue" in r for r in catalog["files"])
             return catalog
         if action=="testwrite":
-            return self.store.execute("write","reports",data=b"HA Deploy 0.3.0 - Drive write test\n")
+            return self.store.execute("write","reports",data=b"HA Deploy 0.4.0 - Yandex Disk write test\n")
         if action=="reference":
             if raw.startswith(b"PK"):
                 m,_ = verify(raw)

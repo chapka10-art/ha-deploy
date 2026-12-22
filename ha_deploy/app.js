@@ -10,7 +10,7 @@ const localActions = ['compare','verify','hashes','backup','restore']
 async function refresh(settings=false) {
   const state = await service('state')
   connected = state.connected
-  el('connection').textContent = (connected?'Профиль сохранён':'Нет подключения')+' · HA-Deploy / '+state.root
+  el('connection').textContent = (connected?'Профиль сохранён':'Нет подключения')+' · папка приложения / '+state.root
   if (settings) for (const role of roles) el(role).value=state.folders[role]
   overview(state,settings)
 }
@@ -130,21 +130,40 @@ el('role').onchange = ()=>{
   el('upload').hidden=!['backups','reports'].includes(role())
 }
 el('role').onchange()
-addEventListener('pagehide',()=>{el('token').value=''})
-action('connect','cloud',async()=>{
-  const text = el('token').value
-  el('token').value=''
+let oauthSession=''
+const clearCredentials=()=>{for(const id of ['clientSecret','authCode']) el(id).value=''}
+addEventListener('pagehide',()=>{clearCredentials();oauthSession=''})
+action('authorize','cloud',async()=>{
   if (!isSecureContext) throw Error('Для подключения требуется HTTPS или localhost')
-  let token
-  try { token=JSON.parse(text) } catch { throw Error('Введите OAuth JSON от rclone') }
-  await service('connect',{token})
+  const client_id=el('clientId').value.trim(),client_secret=el('clientSecret').value
+  clearCredentials()
+  const popup=window.open('about:blank','_blank')
+  if(popup) popup.opener=null
+  try {
+    const r=await service('authorize',{client_id,client_secret})
+    oauthSession=r.session
+    if(popup) popup.location.replace(r.url)
+    el('oauthLink').href=r.url
+    el('oauthLink').hidden=false
+    return ['Введите одноразовый код в течение пяти минут']
+  } catch(e){if(popup)popup.close();throw e}
+})
+action('connect','cloud',async()=>{
+  if (!isSecureContext) throw Error('Для подключения требуется HTTPS или localhost')
+  const session=oauthSession,code=el('authCode').value.trim()
+  oauthSession=''
+  clearCredentials()
+  el('oauthLink').hidden=true
+  await service('connect',{session,code})
   resetList()
   clearCatalog()
   return ['Подключение проверено и сохранено']
 })
 action('disconnect','cloud',async()=>{
-  el('token').value=''
-  if (!confirm('Удалить локальный профиль Drive?')) return ['Отменено']
+  clearCredentials()
+  oauthSession=''
+  el('oauthLink').hidden=true
+  if (!confirm('Удалить локальный профиль Яндекс Диска?')) return ['Отменено']
   await service('disconnect')
   resetList()
   clearCatalog()
@@ -208,7 +227,7 @@ action('upload','cloud',async()=>{
     return ['Отчёт отправлен',result.name]
   }
   if(folder==='backups'){
-    if(!confirm('Сохранить ZIP с параметрами раздела «Резервные копии» и отправить в Drive?')) return ['Отменено']
+    if(!confirm('Сохранить ZIP с параметрами раздела «Резервные копии» и отправить в Диск?')) return ['Отменено']
     return create(...selection(),true)
   }
   throw Error('Каталог доступен только для чтения')

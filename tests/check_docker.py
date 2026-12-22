@@ -12,9 +12,11 @@ import socket, sqlite3, subprocess, sys, time
 from pathlib import Path
 from server import ASSETS
 from jobs import VERSION
-assert VERSION == '0.3.0'
+assert VERSION == '0.4.0'
 assert all(Path(name).is_file() for name in ASSETS)
 subprocess.run(['rclone','version'],check=True)
+assert 'app_folder' in subprocess.check_output(['rclone','help','backend','yandex'],text=True)
+assert 'v1.76.1' in subprocess.check_output(['rclone','version'],text=True)
 child=subprocess.Popen([sys.executable,'-B','server.py'])
 try:
     db=Path('/data/ha_deploy/deploy.sqlite')
