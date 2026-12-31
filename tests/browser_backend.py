@@ -51,5 +51,7 @@ class Fixture(Store):
 
 if __name__=="__main__":
     server=Server(("127.0.0.1",0),Fixture(sys.argv[1]),local=True)
+    server.store.connect(dict(access_token=secrets.token_urlsafe(24),refresh_token=secrets.token_urlsafe(24),expires_in=3600),
+                         secrets.token_hex(16),secrets.token_urlsafe(24))
     print(server.server_port,flush=True)
     server.serve_forever()

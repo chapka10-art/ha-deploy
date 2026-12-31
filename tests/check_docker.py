@@ -12,7 +12,7 @@ import socket, sqlite3, subprocess, sys, time
 from pathlib import Path
 from server import ASSETS
 from jobs import VERSION
-assert VERSION == '0.4.0'
+assert VERSION == '0.4.1'
 assert all(Path(name).is_file() for name in ASSETS)
 subprocess.run(['rclone','version'],check=True)
 assert 'app_folder' in subprocess.check_output(['rclone','help','backend','yandex'],text=True)

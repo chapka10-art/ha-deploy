@@ -25,6 +25,7 @@ export async function service(action, params={}, send=fetch) {
   if (!response.ok) {
     const {error} = await response.json().catch(()=>({}))
     const messages = {
+      secure_origin_required:'Откройте Home Assistant через HTTPS для первичной авторизации',
       disconnected:'Подключите Яндекс Диск', auth:'Авторизация истекла или отозвана. Повторите подключение.',
       denied:'Нет доступа к папке либо не хватает прав', network:'Ошибка сети. Повторите запрос позже.',
       rclone:'rclone недоступен', folder:'Проверьте папку packages и её уникальность',

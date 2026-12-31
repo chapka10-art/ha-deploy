@@ -82,7 +82,7 @@ class YandexTests(unittest.TestCase):
             try:
                 def post(action,params):
                     conn=http.client.HTTPConnection('127.0.0.1',server.server_port)
-                    conn.request('POST','/service/'+action,json.dumps(params),{'X-HA-Deploy':'1'})
+                    conn.request('POST','/service/'+action,json.dumps(params),{'X-HA-Deploy':'1','Origin':'https://ha.test'})
                     response=conn.getresponse();data=response.read();conn.close()
                     return response.status,json.loads(data)
                 status,session=post('authorize',dict(client_id=self.client,client_secret=self.secret))

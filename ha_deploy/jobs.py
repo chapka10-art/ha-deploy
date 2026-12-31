@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from packages import Invalid
 from storage import DriveError
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 ERRORS = {
     "cursor":"Недопустимая позиция страницы",
     "auth":"Повторите авторизацию Яндекс Диск", "network":"Сеть недоступна",

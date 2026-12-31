@@ -16,6 +16,7 @@ async function smoke(){
     el(id).files=d.files
   }
   const check=(ok,name)=>{if(!ok) throw Error(name)}
+  if(location.protocol==='https:'){
   const opened=window.open
   window.open=()=>null
   el('clientId').value=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
@@ -27,6 +28,13 @@ async function smoke(){
   await click('connect')
   check(el('authCode').value==='' && el('cloud').textContent.includes('сохранено'),'OAuth complete '+el('cloud').textContent)
   window.open=opened
+  }else{check(el('oauthFields').disabled && !el('oauthHelp').hidden,'OAuth disabled before input')}
+  if(!window.isSecureContext){
+    await click('updates');check(el('summary').textContent.includes('1.10.0'),'HTTP catalog and manifest');
+    await click('diag');check(el('diagnostic').textContent.includes('SQLite'),'HTTP diagnostic');
+    await click('filter');check(el('log').textContent.trim(),'HTTP journal');
+    parent.document.title='PASS '+innerWidth+'x'+innerHeight;return
+  }
   const sample=new File(['private-sample'],'test.yaml')
   pick('old',sample)
   pick('new',new File(['other'],'new.yaml'))
@@ -164,7 +172,8 @@ await once(server,'listening')
 try {
   const child=spawn(process.argv[2],['--headless','--window-size='+(process.argv[4]||'1280,800'),'--disable-background-networking','--no-first-run',
     '--disable-gpu','--user-data-dir='+dir,'--dump-dom','--virtual-time-budget=30000',
-    'http://127.0.0.1:'+server.address().port+'/'],{windowsHide:true,timeout:30000})
+    '--no-proxy-server','--host-resolver-rules=MAP ha-ingress.test 127.0.0.1',
+    'http://'+(process.argv[5]==='http-lan'?'ha-ingress.test':'127.0.0.1')+':'+server.address().port+'/'],{windowsHide:true,timeout:30000})
   let html=''
   child.stdout.setEncoding('utf8').on('data',x=>html+=x)
   child.stderr.resume()
@@ -172,7 +181,8 @@ try {
   const title=html.match(/<title>(.*?)<\/title>/)?.[1]||'missing title'
   assert.equal(title,'PASS '+width+'x'+height)
   console.log(title)
-  console.log('PASS legacy log, duplicate import, browser navigation, local ZIP, restore, log filter/export, settings, updates, image, inert JS, archive, version, ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
+  if(process.argv[5]==='http-lan') console.log('PASS non-secure origin: catalog, manifest, diagnostics, journal, OAuth form disabled')
+  else console.log('PASS legacy log, duplicate import, browser navigation, local ZIP, restore, log filter/export, settings, updates, image, inert JS, archive, version, ZIP, diff, retrieval, rejection, comparison, package, backup, restore, diagnosis, report, clear')
 } finally {
   backend.kill()
   await once(backend,'close')

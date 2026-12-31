@@ -6,7 +6,7 @@ const read = name => readFileSync(new URL('../ha_deploy/'+name,import.meta.url),
 test('release metadata and minimal add-on options',()=>{
   const yaml=read('config.yaml')
   assert.match(yaml,/^slug: ha_deploy$/m)
-  assert.match(yaml,/^version: '0\.4\.0'$/m)
+  assert.match(yaml,/^version: '0\.4\.1'$/m)
   assert.deepEqual([...yaml.matchAll(/^(\w+):/gm)].map(m=>m[1]).sort(),
     ['name','version','slug','description','arch','startup','boot','ingress','ingress_port','panel_icon','panel_admin','url'].sort())
   const docker=read('Dockerfile')

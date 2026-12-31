@@ -28,6 +28,18 @@ class HTTPTests(unittest.TestCase):
         client.close()
         return res.status,data
 
+    def test_oauth_transport_only(self):
+        for action in ("authorize", "connect"):
+            for origin in ("", "http://ha.test", "null"):
+                code,_ = self.request("/service/"+action, {}, {"X-HA-Deploy":"1", "Origin":origin})
+                self.assertEqual(code,403)
+        code,_ = self.request("/service/state", {}, {"X-HA-Deploy":"1", "Origin":"http://ha.test"})
+        self.assertEqual(code,200)
+        with patch.object(self.store.oauth, "start", return_value={"session":"fixture"}) as start:
+            code,_ = self.request("/service/authorize", {}, {"X-HA-Deploy":"1", "Origin":"https://ha.test"})
+            self.assertEqual(code,200)
+            start.assert_called_once()
+
     def test_isolation(self):
         self.store.config.write_text("hidden-value")
         for path in ("/server.py","/drive.conf","/../deploy.sqlite","/data","/service/state"):

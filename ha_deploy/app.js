@@ -130,11 +130,14 @@ el('role').onchange = ()=>{
   el('upload').hidden=!['backups','reports'].includes(role())
 }
 el('role').onchange()
+const secureOAuth = location.protocol === 'https:' && window.isSecureContext
+el('oauthFields').disabled = !secureOAuth
+el('oauthHelp').hidden = secureOAuth
 let oauthSession=''
 const clearCredentials=()=>{for(const id of ['clientSecret','authCode']) el(id).value=''}
 addEventListener('pagehide',()=>{clearCredentials();oauthSession=''})
 action('authorize','cloud',async()=>{
-  if (!isSecureContext) throw Error('Для подключения требуется HTTPS или localhost')
+  if (!secureOAuth) throw Error(el('oauthHelp').textContent)
   const client_id=el('clientId').value.trim(),client_secret=el('clientSecret').value
   clearCredentials()
   const popup=window.open('about:blank','_blank')
@@ -149,7 +152,7 @@ action('authorize','cloud',async()=>{
   } catch(e){if(popup)popup.close();throw e}
 })
 action('connect','cloud',async()=>{
-  if (!isSecureContext) throw Error('Для подключения требуется HTTPS или localhost')
+  if (!secureOAuth) throw Error(el('oauthHelp').textContent)
   const session=oauthSession,code=el('authCode').value.trim()
   oauthSession=''
   clearCredentials()
