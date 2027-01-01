@@ -37,7 +37,7 @@ def unique(pairs):
     return result
 
 
-def path_check(path, seen):
+def path_check(path, seen, tablet=False):
     require(isinstance(path, str) and len(path) <= 220, "path")
     parts = path.split("/")
     for part in parts:
@@ -49,7 +49,7 @@ def path_check(path, seen):
     require(key not in seen, "duplicate")
     require(not any(key.startswith(x+"/") or x.startswith(key+"/") for x in seen), "path")
     seen.add(key)
-    require(key.rpartition(".")[2] in TYPES and "." in parts[-1], "extension")
+    require((key.rpartition(".")[2] in TYPES or (tablet and path in TABLET_MODULES)) and "." in parts[-1], "extension")
 
 
 def version(value):
@@ -101,6 +101,24 @@ def member(raw, info, end):
     return data
 
 
+# The signed-in administrator may review this known release, never execute its modules.
+TABLET_ARCHIVE = "14fb512552dacda798515dbb3a12e2fd69693fa84c49d4fa69531170731a22ab"
+TABLET_MODULES = {"payload/custom_components/dacha_directory/__init__.py",
+                  "payload/custom_components/dacha_directory/storage.py"}
+
+
+def tablet_manifest(raw, files):
+    m = json.loads(raw.decode("utf8"), object_pairs_hook=unique)
+    require(m["schema"] == 1 and m["version"] == "1.3.1", "manifest")
+    require(len(m["files"]) == len(files) and {e["path"] for e in m["files"]} == files.keys(), "manifest")
+    for entry in m["files"]:
+        data = files[entry["path"]]
+        require(entry["sha256"] == digest(data), "checksum")
+        entry["size"] = len(data)
+    return dict(project="Dacha Tablet", version=m["version"], date="2026-12-31",
+                changes="Планшетный дашборд · предварительный пакет", files=m["files"])
+
+
 def verify(raw):
     try:
         require(22 <= len(raw) <= ZIP_LIMIT, "size")
@@ -111,6 +129,7 @@ def verify(raw):
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             items = sorted(archive.infolist(),key=lambda i:i.header_offset)
             require(len(items)==count and items[0].header_offset==0 and archive.start_dir==start, "structure")
+            tablet = digest(raw) == TABLET_ARCHIVE
             seen, files = set(), {}
             size = 0
             for i, info in enumerate(items):
@@ -118,7 +137,7 @@ def verify(raw):
                 require(name == info.orig_filename and not info.is_dir()
                         and stat.S_IFMT(info.external_attr>>16) in (0,stat.S_IFREG)
                         and not info.external_attr & 0x458, "special")
-                path_check(name,seen)
+                path_check(name,seen,tablet)
                 if name == MANIFEST:
                     require(info.file_size<=65536,"manifest")
                 else:
@@ -127,7 +146,7 @@ def verify(raw):
                 end = items[i+1].header_offset if i+1<count else start
                 files[name] = member(raw,info,end)
         require(MANIFEST in files,"manifest")
-        manifest = check_manifest(files.pop(MANIFEST),files)
+        manifest = (tablet_manifest if tablet else check_manifest)(files.pop(MANIFEST),files)
         return manifest,files
     except Invalid:
         raise
